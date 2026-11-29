@@ -12,7 +12,25 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { run, durations } from './schema-lib.mjs';
+import { run, durations, fwdEnv, unshift } from './schema-lib.mjs';
+
+if (process.argv.includes('--self-test')) {
+  const ok = (c, m) => { if (!c) { console.error(`self-test failed: ${m}`); process.exit(1); } };
+  const src = 'let c = Command::new(x).env_clear().arg("é");\nlet d = Command::new(y).env_clear( ).spawn();\n';
+  const r = fwdEnv(Buffer.from(src).toString('latin1'), 'k');
+  const add = '.envs(::k::__pca_schema::fwd())';
+  ok(r && r.ins.length === 2, 'both .env_clear() calls rewritten');
+  ok(Buffer.from(r.text, 'latin1').toString() === src.replace('.env_clear()', `.env_clear()${add}`).replace('.env_clear( )', `.env_clear( )${add}`), 'the call is appended, nothing else changes');
+  const at2 = Buffer.from(src).indexOf('.spawn'), out2 = Buffer.from(r.text, 'latin1').indexOf('.spawn');
+  ok(unshift(r.ins, out2) === at2, 'an offset after both inserts maps back by bytes (the multibyte char counts as 2)');
+  ok(unshift(r.ins, 3) === 3, 'an offset before every insert is unchanged');
+  ok(unshift(r.ins, r.ins[0][0] + 5) === r.ins[0][0], 'an offset inside an insert maps to its call');
+  ok(fwdEnv('Command::env_clear(&mut c);', 'k') === null, 'a clear in another form is refused');
+  ok(fwdEnv('c.env_remove("PCA_MUTANT");', 'k') === null && fwdEnv('c.env_remove("PCA_SCHEMA_TRACE");', 'k') === null, 'removing the switch is refused');
+  ok(fwdEnv('c.env_remove("HOME");', 'k').ins.length === 0, 'other variables are untouched');
+  console.log('schema-build self-test ok');
+  process.exit(0);
+}
 
 const argv = process.argv.slice(2);
 const dd = argv.indexOf('--');
@@ -33,24 +51,30 @@ for (const m of stmt) if (files.has(m.file)) muts.push({ id: muts.length + 1, ki
 if (muts.length !== G.n) fail(`group ${g}: ${muts.length} mutant(s) found, the plan has ${G.n}`);
 console.error(`group ${g}: ${files.size} file(s), ${muts.length} mutant(s)`);
 
-// the switch travels in the environment (PCA_MUTANT): a child process started with a cleared environment would run unmutated
+// the switch travels in the environment (PCA_MUTANT): every `.env_clear()` of the crate forwards it in the schema build (fwdEnv);
+// a clear or strip in any other form would leave a child running unmutated, so the build refuses it
 const crateDir = path.dirname(path.dirname(root));
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith('.rs') ? [path.join(d, e.name)] : []);
+const envFiles = [];
 for (const f of [...walk(path.join(crateDir, 'src')), ...walk(path.join(crateDir, 'tests'))]) {
-  if (/\benv_clear\s*\(|env_remove\s*\(\s*"PCA_MUTANT"/.test(fs.readFileSync(f, 'utf8'))) fail(`${f} clears the environment of a child process: the schema switch (PCA_MUTANT) would not reach it`);
+  const r = fwdEnv(fs.readFileSync(f, 'latin1'), krate);
+  if (!r) fail(`${f} clears the environment of a child process other than by \`.env_clear()\`, or removes PCA_MUTANT / PCA_SCHEMA_TRACE: the schema switch would not reach it`);
+  if (r.ins.length) envFiles.push(f);
 }
+if (envFiles.length) console.error(`the switch is forwarded through the cleared child environment in: ${envFiles.join(', ')}`);
 
 // pristine copies (the generator reads them; restored after the build so the tests see the real sources)
 const orig = path.join(T, 'schema-orig');
 fs.rmSync(orig, { recursive: true, force: true });
-for (const f of new Set([...files, root])) { fs.mkdirSync(path.join(orig, path.dirname(f)), { recursive: true }); fs.copyFileSync(f, path.join(orig, f)); }
+for (const f of new Set([...files, root, ...envFiles])) { fs.mkdirSync(path.join(orig, path.dirname(f)), { recursive: true }); fs.copyFileSync(f, path.join(orig, f)); }
 const modFile = path.join(path.dirname(root), '__pca_schema.rs');
-const restore = () => { for (const f of new Set([...files, root])) fs.copyFileSync(path.join(orig, f), f); fs.rmSync(modFile, { force: true }); };
+const restore = () => { for (const f of new Set([...files, root, ...envFiles])) fs.copyFileSync(path.join(orig, f), f); fs.rmSync(modFile, { force: true }); };
 
 const fallback = new Map();
 const strip = (m) => m.kind === 'cm' ? { id: m.id, kind: 'cm', file: m.file, genre: m.genre, span: m.span, replacement: m.replacement } : { id: m.id, kind: 'stmt', file: m.file, genre: m.genre, start: m.start, end: m.end, repl: m.repl };
 const build = ['test', '--no-run', '-p', pkg, '--all-features', '--profile', 'mutants', '--message-format', 'json'];
 let ranges;
+const shifts = new Map(); // file -> fwdEnv's inserts this round (rustc's offsets are mapped back to schema-gen's text)
 for (let it = 1; ; it++) {
   if (it > 10) fail('the schema build still fails after 10 rounds');
   restore();
@@ -61,6 +85,13 @@ for (let it = 1; ; it++) {
   const go = JSON.parse(fs.readFileSync(outFile, 'utf8'));
   for (const [id, why] of Object.entries(go.fallback)) fallback.set(Number(id), why);
   ranges = go.ranges;
+  shifts.clear();
+  for (const f of envFiles) {
+    const r = fwdEnv(fs.readFileSync(f, 'latin1'), krate);
+    if (!r) fail(`${f}: the schema text clears the environment in a form the forwarding cannot rewrite`);
+    fs.writeFileSync(f, r.text, 'latin1');
+    shifts.set(f, r.ins);
+  }
   const t0 = Date.now();
   const b = spawnSync('cargo', build, { encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'inherit'] });
   const errs = [];
@@ -69,7 +100,8 @@ for (let it = 1; ; it++) {
     let j; try { j = JSON.parse(l); } catch { continue; }
     if (j.reason !== 'compiler-message' || j.message?.level !== 'error') continue;
     const sp = (j.message.spans || []).find((s) => s.is_primary);
-    errs.push({ file: sp?.file_name, at: sp?.byte_start, code: j.message.code?.code || '', text: j.message.rendered || j.message.message });
+    const ins = sp && shifts.get(sp.file_name);
+    errs.push({ file: sp?.file_name, at: ins ? unshift(ins, sp.byte_start) : sp?.byte_start, code: j.message.code?.code || '', text: j.message.rendered || j.message.message });
   }
   console.error(`round ${it}: build ${b.status === 0 ? 'ok' : `failed with ${errs.length} error(s)`} in ${((Date.now() - t0) / 1000).toFixed(0)}s; ${fallback.size} fallback so far`);
   if (b.status === 0) break;

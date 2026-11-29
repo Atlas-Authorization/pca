@@ -732,6 +732,12 @@ pub fn m(id: u32) -> bool {{
     *ACTIVE.get_or_init(|| std::env::var("PCA_MUTANT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0)) == id
 }}
 
+/// the switch and the trace for a child spawned with a cleared environment: schema-build.mjs appends `.envs(fwd())` to every
+/// `.env_clear()` of the crate in the schema build only, so a child built from this crate runs the active mutant too
+pub fn fwd() -> Vec<(&'static str, std::ffi::OsString)> {{
+    ["PCA_MUTANT", "PCA_SCHEMA_TRACE"].into_iter().filter_map(|k| std::env::var_os(k).map(|v| (k, v))).collect()
+}}
+
 fn open_trace() -> Option<Mutex<std::fs::File>> {{
     let dir = std::env::var_os("PCA_SCHEMA_TRACE")?;
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(std::path::Path::new(&dir).join(std::process::id().to_string())).ok()?;
@@ -822,6 +828,14 @@ mod tests {
         let mut fb = BTreeMap::new();
         let (out, _) = gen_file(src, muts, P, &mut fb).expect("gen");
         (out, fb)
+    }
+
+    #[test]
+    fn the_switch_module_forwards_both_variables() {
+        // schema-build.mjs rewrites `.env_clear()` to `.env_clear().envs(::<crate>::__pca_schema::fwd())`
+        let r = runtime(3);
+        assert!(r.contains("pub fn fwd() -> Vec<(&'static str, std::ffi::OsString)> {"));
+        assert!(r.contains(r#"["PCA_MUTANT", "PCA_SCHEMA_TRACE"]"#));
     }
 
     #[test]

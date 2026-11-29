@@ -41,3 +41,26 @@ export function srcLine(file, n) {
   return (lines.get(file)[n - 1] || '').trim();
 }
 export const parseName = (name) => { const p = /^(.+?):(\d+):(\d+): (.*)$/.exec(name); if (!p) throw new Error('unparsed: ' + name); return { file: p[1], line: +p[2], desc: p[4] }; };
+
+// The switch travels in PCA_MUTANT (the reach trace in PCA_SCHEMA_TRACE). A child spawned with `.env_clear()` gets both back in
+// the schema build only: `.envs(::<crate>::__pca_schema::fwd())` is appended to each call (the sources are restored after the
+// build; shipped code never changes). Text is latin1 so offsets are bytes, as rustc's spans and schema-gen's ranges are.
+// Returns null when the text clears or strips the environment any other way (that child would run unmutated: refuse the build).
+export function fwdEnv(src, krate) {
+  const add = `.envs(::${krate}::__pca_schema::fwd())`, ins = [];
+  const text = src.replace(/\.env_clear\(\s*\)/g, (m, at) => { ins.push([at + m.length, add.length]); return m + add; });
+  const clears = (src.match(/\benv_clear\s*\(/g) || []).length;
+  if (clears !== ins.length || /env_remove\s*\(\s*"PCA_(?:MUTANT|SCHEMA_TRACE)"/.test(src)) return null;
+  return { text, ins };
+}
+
+// a byte offset in fwdEnv's output back to its input (an offset inside an appended call maps to the end of its `.env_clear()`)
+export function unshift(ins, b) {
+  let d = 0;
+  for (const [p, n] of ins) {
+    if (b < p + d) break;
+    if (b < p + d + n) return p;
+    d += n;
+  }
+  return b - d;
+}
