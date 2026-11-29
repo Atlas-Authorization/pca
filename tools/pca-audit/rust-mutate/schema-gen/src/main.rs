@@ -350,9 +350,11 @@ impl R<'_> {
         if (mu.a, mu.b) == (s, e) {
             self.out.push_str(&mu.repl);
         } else {
-            self.range(s, mu.a, &st[i].kids);
+            // only this mutant is active in its branch, so every site inside the copy is plain text (a switched copy per alternative
+            // made the output grow by a factor of (alternatives + 1) per nesting level: exponential in the depth of a polynomial)
+            self.out.push_str(&self.src[s..mu.a]);
             self.out.push_str(&mu.repl);
-            self.range(mu.b, e, &st[i].kids);
+            self.out.push_str(&self.src[mu.b..e]);
         }
         self.ranges.push((b0, self.out.len(), vec![mu.id]));
     }
@@ -741,6 +743,12 @@ fn round_trip(src: &str, out: &str, muts: &[In], live: &[u32]) -> Result<Vec<(u3
 }
 
 /// one file: (written text, ranges); mutants not held go to `fb`
+/// the most the schema text of a file may grow over its source; a larger output fails generation loudly
+const MAX_GROWTH: usize = 32;
+fn too_big(out: usize, src: usize) -> bool {
+    out > MAX_GROWTH * src + 65536
+}
+
 pub fn gen_file(src: &str, muts: &[In], p: &str, fb: &mut BTreeMap<u32, String>) -> Result<(String, Vec<(usize, usize, Vec<u32>)>), String> {
     let st = line_starts(src);
     let ast = syn::parse_file(src).map_err(|e| format!("does not parse: {e}"))?;
@@ -750,6 +758,9 @@ pub fn gen_file(src: &str, muts: &[In], p: &str, fb: &mut BTreeMap<u32, String>)
     for _round in 0..4 {
         let (sites, roots) = build_sites(src, &info, muts, fb);
         let (out, ranges) = render(src, &sites, &roots, p);
+        if too_big(out.len(), src.len()) {
+            return Err(format!("the generated file is {} bytes for a {} byte source (more than {}x): a schema form copies too much", out.len(), src.len(), MAX_GROWTH));
+        }
         let live: Vec<u32> = sites.iter().flat_map(|s| s.mus.iter().map(|m| m.id)).filter(|id| !fb.contains_key(id)).collect();
         let bad = match round_trip(src, &out, muts, &live) {
             Ok(b) => b,
@@ -782,21 +793,39 @@ const N: usize = {n};
 #[allow(clippy::declare_interior_mutable_const)]
 const UNSEEN: AtomicBool = AtomicBool::new(false);
 static SEEN: [AtomicBool; N] = [UNSEEN; N];
-static ACTIVE: OnceLock<u32> = OnceLock::new();
-static TRACE: OnceLock<Option<Mutex<std::fs::File>>> = OnceLock::new();
+
+struct State {{
+    active: u32,
+    trace: Option<Mutex<std::fs::File>>,
+}}
+static STATE: OnceLock<State> = OnceLock::new();
+
+fn init() -> State {{
+    State {{ active: std::env::var("PCA_MUTANT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0), trace: open_trace() }}
+}}
 
 /// true when mutant `id` is the active one (PCA_MUTANT, read once per process); with PCA_SCHEMA_TRACE=<dir> every site's first
-/// reach is appended to <dir>/<pid> (first line: the process arguments), which maps each test to the mutants it reaches
+/// reach is appended to <dir>/<pid> (first line: the process arguments), which maps each test to the mutants it reaches.
+/// The hot path writes no shared memory: a site already seen is one relaxed LOAD (a swap per call made every thread of a busy
+/// test bounce the cache line of the SEEN slots, which timed out the unmutated baseline of the networked MPC tests), and the
+/// first reach, with its lock and file write, is out of line.
 #[inline]
 pub fn m(id: u32) -> bool {{
-    if let Some(t) = TRACE.get_or_init(open_trace) {{
-        if !SEEN[id as usize % N].swap(true, Ordering::Relaxed) {{
-            if let Ok(mut f) = t.lock() {{
-                let _ = writeln!(f, "{{id}}");
-            }}
+    let s = STATE.get_or_init(init);
+    if s.trace.is_some() && !SEEN[id as usize % N].load(Ordering::Relaxed) {{
+        reach(s, id);
+    }}
+    s.active == id
+}}
+
+#[cold]
+#[inline(never)]
+fn reach(s: &State, id: u32) {{
+    if !SEEN[id as usize % N].swap(true, Ordering::Relaxed) {{
+        if let Some(Ok(mut f)) = s.trace.as_ref().map(|t| t.lock()) {{
+            let _ = writeln!(f, "{{id}}");
         }}
     }}
-    *ACTIVE.get_or_init(|| std::env::var("PCA_MUTANT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0)) == id
 }}
 
 /// the switch and the trace for a child spawned with a cleared environment: schema-build.mjs appends `.envs(fwd())` to every
@@ -960,6 +989,37 @@ mod tests {
     }
 
     #[test]
+    fn nested_chains_grow_linearly_not_per_level() {
+        // a Horner polynomial: every level is a chain with two operators inside the next level's parentheses
+        let mut e = "e".to_string();
+        for v in ["d", "c", "b", "a"] {
+            e = format!("{v} + x * ({e})");
+        }
+        let src = format!("fn h(a: f64, b: f64, c: f64, d: f64, e: f64, x: f64) -> f64 {{ {e} }}\n");
+        let mut muts = vec![];
+        let mut id = 1;
+        for n in 0..4 {
+            muts.push(mu(&src, id, "BinaryOperator", "+", n, "-"));
+            muts.push(mu(&src, id + 1, "BinaryOperator", "*", n, "/"));
+            id += 2;
+        }
+        let (out, fb) = run_gen(&src, &muts);
+        assert!(fb.is_empty(), "fallbacks: {fb:?}\n{out}");
+        // every switch appears once for the enclosing chain's own text (the unmutated copy) and the copies are plain
+        for i in 1..id {
+            assert_eq!(out.matches(&format!("{P}({i})")).count(), 1, "mutant {i} appears once\n{out}");
+        }
+        assert!(out.len() < 16 * src.len(), "{} bytes for {}", out.len(), src.len());
+    }
+
+    #[test]
+    fn the_size_cap_is_a_multiple_of_the_source() {
+        assert!(!too_big(1000, 100));
+        assert!(!too_big(MAX_GROWTH * 100 + 65536, 100));
+        assert!(too_big(MAX_GROWTH * 100 + 65537, 100));
+    }
+
+    #[test]
     fn the_round_trip_refuses_a_wrong_grouping() {
         // a hand-made schema that isolates `b * c` (the non-maximal region): collapsed for the mutant it reads a - (b + c),
         // cargo-mutants' text a - b + c; the check must tell them apart
@@ -1025,5 +1085,14 @@ mod tests {
     #[test]
     fn the_runtime_has_one_seen_slot_per_id() {
         assert!(runtime(41).contains("const N: usize = 42;"));
+    }
+
+    #[test]
+    fn the_hot_path_of_the_switch_writes_nothing_shared() {
+        // a site already seen costs one relaxed load: the swap and the file write live in the out-of-line `reach`
+        let r = runtime(3);
+        let m = &r[r.find("pub fn m(").unwrap()..r.find("fn reach(").unwrap()];
+        assert!(m.contains("load(Ordering::Relaxed)") && !m.contains("swap(") && !m.contains("writeln!") && !m.contains("lock()"), "{m}");
+        assert!(r.contains("#[cold]\n#[inline(never)]\nfn reach("));
     }
 }
