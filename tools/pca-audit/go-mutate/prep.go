@@ -85,13 +85,38 @@ func loadPlan(path string, all []Mut, srcHash string) ([]*Mut, []*task, error) {
 					d += c.Dur[i]
 				}
 			}
+			// a subset of the suite never runs longer than the whole suite; the per-test times (each run alone, with its own start-up)
+			// add up to several times the real run (3.4x here), which made the limit of a broad selection hours long
+			if c.Full > 0 { d = math.Min(d, c.Full) }
 			t.lim = limit(time.Duration(d * float64(time.Second)))
+			if t.schema && len(t.tests) > 1 { t.groups = splitGroups(t.tests, pm.Sel, c.Dur) }
 			tasks = append(tasks, t)
 		default:
 			return nil, nil, fmt.Errorf("plan %s: mutant %d has mode %q", path, pm.ID, pm.Mode)
 		}
 	}
 	return mine, tasks, nil
+}
+
+// groupSecs: a test group's summed single-test time. A hung mutant is stopped after limit() of its group only, so it costs
+// minutes, not the limit of the whole selection.
+const groupSecs = 60.0
+
+// splitGroups: the selected tests, in order, cut into groups of about groupSecs each (limit() of a group's time bounds it).
+func splitGroups(tests []string, sel []int, dur []float64) []group {
+	var gs []group
+	var cur []string
+	acc := 0.0
+	flush := func() {
+		if len(cur) > 0 { gs = append(gs, group{cur, limit(time.Duration(acc * float64(time.Second)))}); cur, acc = nil, 0 }
+	}
+	for k, t := range tests {
+		if acc > 0 && acc+dur[sel[k]] > groupSecs { flush() }
+		cur = append(cur, t)
+		acc += dur[sel[k]]
+	}
+	flush()
+	return gs
 }
 
 // cmdFor: the schema test binary with args (under the -exec wrapper), no mutant active.
@@ -350,6 +375,8 @@ func writePlan(o runOpts, p prepOpts, mine []*Mut, mode map[*Mut]string, siteOf 
 					cst += math.Max(0, durOf[t].Seconds()-ex)
 				}
 			}
+			// a subset of the suite never costs more than the whole suite: the per-test times add up to 3.4x the real run
+			if ok { cst = math.Min(cst, fullRun.Seconds()) }
 			if md == "build" { cst += bs }
 			if s := siteOf[m]; s != nil && md == "schema" { kinds[kindName[s.kind]]++ }
 			it.cost = cst

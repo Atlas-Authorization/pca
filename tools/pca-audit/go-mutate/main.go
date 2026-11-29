@@ -343,7 +343,13 @@ type task struct {
 	m      *Mut
 	tests  []string
 	lim    time.Duration
+	groups []group // tests split into separately limited runs (nil: one run of tests under lim)
 	schema bool
+}
+
+type group struct {
+	tests []string
+	lim   time.Duration
 }
 
 type runOpts struct {
@@ -374,6 +380,15 @@ func runTasks(tasks []*task, o runOpts) {
 	// Every mutant's package build lands in GOCACHE (~100 MB for this package): ~150 mutants filled a runner's disk. Keep
 	// what the cache held before the mutants ran and drop the rest every 20 mutants, with no mutant in flight (gc).
 	var gc sync.RWMutex
+	// silence must not hide a stuck mutant: every 2 minutes the mutants still running are listed
+	var inflight sync.Map
+	hb := time.NewTicker(2 * time.Minute)
+	defer hb.Stop()
+	go func() {
+		for range hb.C {
+			inflight.Range(func(k, v any) bool { fmt.Fprintf(os.Stderr, "go-mutate: mutant %v still running after %v\n", k, time.Since(v.(time.Time)).Round(time.Second)); return true })
+		}
+	}()
 	cacheDir, keep := cacheSnapshot()
 	// at most 3 standalone builds at once (each compile of the root package takes several GiB; the old layout ran 3)
 	bsem := make(chan bool, 3)
@@ -393,21 +408,12 @@ func runTasks(tasks []*task, o runOpts) {
 				wt := filepath.Join(o.tmp, fmt.Sprintf("t%d", m.ID))
 				if t.schema { wt += "s" }
 				os.MkdirAll(wt, 0o755)
-				lim := t.lim
-				hard := lim + time.Minute
-				if o.timeout > hard { hard = o.timeout }
-				ctx, cancel := context.WithTimeout(context.Background(), hard)
-				var cmd *exec.Cmd
+				// the tests run in groups, each with its own limit (a hung mutant costs one group's limit, not 5x the whole
+				// selection's); the first group that does not pass decides, a survivor passed every group
+				runs := t.groups
+				if len(runs) == 0 { runs = []group{{t.tests, t.lim}} }
 				var mp, op string
-				if t.schema {
-					// the same test binary flags `go test -count=1 -failfast -timeout <lim> -run <re>` passes
-					args := []string{"-test.paniconexit0", "-test.count=1", "-test.failfast", "-test.timeout=" + lim.String()}
-					if t.tests != nil { args = append(args, "-test.run="+runRe(t.tests)) }
-					bin := o.schemaBin
-					if o.execw != "" { args = append([]string{bin}, args...); bin = o.execw }
-					cmd = exec.Command(bin, args...)
-					cmd.Env = append(os.Environ(), "GOMUT_ID="+strconv.Itoa(m.ID), "GOTMPDIR="+wt)
-				} else {
+				if !t.schema {
 					p := filepath.Join(o.abs, m.File)
 					src, _ := os.ReadFile(p)
 					mut := string(src[:m.start]) + m.repl + string(src[m.end:])
@@ -416,10 +422,28 @@ func runTasks(tasks []*task, o runOpts) {
 					ov, _ := json.Marshal(map[string]any{"Replace": map[string]string{p: mp}})
 					op = filepath.Join(o.tmp, fmt.Sprintf("o%d.json", m.ID))
 					os.WriteFile(op, ov, 0o644)
+				}
+				tm0 := time.Now()
+				inflight.Store(filepath.Base(wt), tm0)
+				for gi, g := range runs {
+				lim := g.lim
+				hard := lim + time.Minute
+				if o.timeout > hard { hard = o.timeout }
+				ctx, cancel := context.WithTimeout(context.Background(), hard)
+				var cmd *exec.Cmd
+				if t.schema {
+					// the same test binary flags `go test -count=1 -failfast -timeout <lim> -run <re>` passes
+					args := []string{"-test.paniconexit0", "-test.count=1", "-test.failfast", "-test.timeout=" + lim.String()}
+					if g.tests != nil { args = append(args, "-test.run="+runRe(g.tests)) }
+					bin := o.schemaBin
+					if o.execw != "" { args = append([]string{bin}, args...); bin = o.execw }
+					cmd = exec.Command(bin, args...)
+					cmd.Env = append(os.Environ(), "GOMUT_ID="+strconv.Itoa(m.ID), "GOTMPDIR="+wt)
+				} else {
 					targs := []string{"test", "-count=1", "-failfast", "-vet=off", "-timeout", lim.String(), "-overlay", op} // vet would turn a mutant such as `s == "a" && s == "b"` into a build failure no test decided
 					if o.tags != "" { targs = append(targs, "-tags", o.tags) }
 					if o.runf != "" { targs = append(targs, "-run", o.runf) }
-					if t.tests != nil { targs = append(targs, "-run", runRe(t.tests)) }
+					if g.tests != nil { targs = append(targs, "-run", runRe(g.tests)) }
 					cmd = exec.Command("go", append(targs, ".")...)
 					// GOTMPDIR: a killed (timed-out) go test leaves its test binary behind; it goes with wt
 					cmd.Env = append(os.Environ(), "GOTMPDIR="+wt)
@@ -455,6 +479,11 @@ func runTasks(tasks []*task, o runOpts) {
 					m.Status = "killed"
 					if ev := runErrorEvidence(out); ev != "" { m.Status, m.Evidence = "run-error", ev } else { m.Evidence = killedBy(out) }
 				}
+				if m.Status != "SURVIVED" && gi > 0 { m.Evidence = fmt.Sprintf("test group %d/%d: %s", gi+1, len(runs), m.Evidence) }
+				if m.Status != "SURVIVED" { break }
+				}
+				inflight.Delete(filepath.Base(wt))
+				fmt.Fprintf(os.Stderr, "go-mutate: mutant %d %s %.1fs\n", m.ID, m.Status, time.Since(tm0).Seconds())
 				if mp != "" { os.Remove(mp); os.Remove(op) }
 				os.RemoveAll(wt)
 				gc.RUnlock()

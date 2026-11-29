@@ -71,3 +71,23 @@ func TestTypePositionLiteralsAreNeverGuarded(t *testing.T) {
 		for _, s := range ss { if s.dead { t.Errorf("site %s dropped: the schema did not compile in its first round", an.siteKey(s)) } }
 	}
 }
+
+// A broad selection is cut into groups of about groupSecs, each limited by its own time, so a hung mutant costs one
+// group's limit; every selected test is in exactly one group, in order.
+func TestSplitGroups(t *testing.T) {
+	tests := []string{"A", "B", "C", "D", "E"}
+	gs := splitGroups(tests, []int{0, 1, 2, 3, 4}, []float64{30, 30, 30, 200, 1})
+	var got []string
+	for _, g := range gs {
+		got = append(got, strings.Join(g.tests, ","))
+		if g.lim < limit(0) {
+			t.Fatalf("limit %v below the floor", g.lim)
+		}
+	}
+	if strings.Join(got, "|") != "A,B|C|D|E" {
+		t.Fatalf("groups %v", got)
+	}
+	if gs[2].lim != limit(200*1e9) {
+		t.Fatalf("a long test is limited by its own time, got %v", gs[2].lim)
+	}
+}
