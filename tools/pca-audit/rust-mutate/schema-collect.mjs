@@ -25,6 +25,17 @@ const cost = (f) => (f.why?.startsWith('schema build') ? 1.2 : 4);
 const UNV_SAMPLES = 3; // per group: mutants the schema build found unviable are also built for real, once each, and compared
 const h = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
+// the plan may exceed one matrix (256 jobs): it is split into consecutive matrices of at most `cap`, one shard job consumes each;
+// the union must be exactly the plan (nothing dropped, nothing twice)
+export function splitMatrices(include, cap = 256, max = 2) {
+  const ms = [];
+  for (let i = 0; i < include.length; i += cap) ms.push(include.slice(i, i + cap));
+  if (ms.length > max) throw new Error(`${include.length} shard jobs need ${ms.length} matrices, the workflow has ${max}`);
+  const ids = ms.flat().map((e) => JSON.stringify(e));
+  if (ids.length !== include.length || new Set(ids).size !== new Set(include.map((e) => JSON.stringify(e))).size || ms.some((m) => m.length > cap)) throw new Error('the matrices are not exactly the plan');
+  return ms;
+}
+
 export function fbplan(decs, cmNames, runId, budget) {
   const pack = (items, kind, sample) => {
     const bins = [];
@@ -88,6 +99,12 @@ if (argv.includes('--self-test')) {
   t.push([collect(new Set(['a', 'u']), [{ name: 'a', status: 'caught' }], [], [{ name: 'u', status: 'caught' }], [{ name: 'u', status: 'unviable' }]).errs.some((e) => e.startsWith('SCHEMA MISMATCH')), 'a compile-decided mutant that builds for real fails']);
   const fu = fbplan([{ runs: 1, schema: ['x1'], fallback: [], unviable: [{ name: 'u1', why: 'schema build: E0277' }] }], new Set(['x1', 'u1']), '7', 4);
   t.push([fu.filter((e) => !e.sample).length === 0 && fu.filter((e) => e.sample).flatMap((e) => e.names).sort().join() === 'u1,x1', 'unviable mutants are sampled, never planned as fallback']);
+  const inc = Array.from({ length: 300 }, (_, i) => ({ shard: i }));
+  const sm = splitMatrices(inc, 256, 2);
+  t.push([sm.length === 2 && sm[0].length === 256 && sm[1].length === 44 && sm.flat().every((e, i) => e.shard === i), 'the matrices are exactly the plan, in order']);
+  t.push([splitMatrices(inc.slice(0, 10)).length === 1 && splitMatrices([]).length === 0, 'a small plan is one matrix, an empty one none']);
+  let over = false; try { splitMatrices(Array.from({ length: 513 }, (_, i) => ({ shard: i }))); } catch { over = true; }
+  t.push([over, 'a plan beyond the available matrices fails loudly']);
   const bad = t.filter(([c]) => !c);
   for (const [, w] of bad) console.error('self-test failed: ' + w);
   if (bad.length) process.exit(1);
@@ -120,8 +137,11 @@ if (cmd === 'fbplan') {
   console.error(`fallback: ${nf} mutant(s) in ${plan.filter((e) => !e.sample).length} job(s); samples: ${ns} in ${plan.filter((e) => e.sample).length} job(s); ${include.length} shard job(s) in all`);
   const why = {}; for (const d of decs) for (const f of d.fallback) { const w = f.why.replace(/: E\d+.*/, ''); why[w] = (why[w] ?? 0) + 1; }
   console.error('fallback reasons: ' + JSON.stringify(why));
-  if (include.length > 256) { console.error(`::error::${include.length} shard jobs exceed one matrix (256)`); process.exit(1); }
-  console.log('matrix=' + JSON.stringify({ include }));
+  let ms;
+  try { ms = splitMatrices(include); } catch (e) { console.error(`::error::${e.message}`); process.exit(1); }
+  console.log('matrix=' + JSON.stringify({ include: ms[0] ?? [] }));
+  console.log('matrix2=' + JSON.stringify({ include: ms[1] ?? [] }));
+  console.log('n2=' + (ms[1]?.length ?? 0));
   process.exit(0);
 }
 if (cmd !== 'collect') { console.error('usage: schema-collect.mjs fbplan|collect|--self-test'); process.exit(2); }
