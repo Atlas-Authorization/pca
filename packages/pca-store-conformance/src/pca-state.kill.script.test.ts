@@ -67,7 +67,7 @@ const script = (...os: O[]): void => {
 };
 
 interface WorkerLine { counter: number; admitted: number; replays: number; errors: number }
-interface Forked { path: string; cfg: PcaStateWorkerConfig; opts: unknown }
+interface Forked { path: string; cfg: PcaStateWorkerConfig; opts: unknown; sent: unknown[] }
 let log: string[] = [];
 let forks: Forked[] = [];
 let forkScript: (cfg: PcaStateWorkerConfig, idx: number) => { lines?: WorkerLine[]; signal?: string } = () => ({});
@@ -85,11 +85,13 @@ beforeEach(() => {
   st.fork = (path, args, opts) => {
     const cfg = JSON.parse(args[0]!) as PcaStateWorkerConfig;
     const idx = forks.length;
-    forks.push({ path, cfg, opts });
+    const sent: unknown[] = [];
+    forks.push({ path, cfg, opts, sent });
     log.push(`fork ${cfg.mode} ${cfg.counter ?? '-'}`);
     const s = forkScript(cfg, idx);
     if (s.lines) writeFileSync(cfg.out, s.lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
-    const ch = new EventEmitter();
+    const ch = Object.assign(new EventEmitter(), { send: (m: unknown): boolean => void sent.push(m) ?? true });
+    queueMicrotask(() => ch.emit('message', { ready: true })); // the worker announces itself before it exits
     setImmediate(() => ch.emit('exit', s.signal ? null : 0, s.signal ?? null));
     return ch;
   };
@@ -415,12 +417,14 @@ describe('processes', () => {
         fixture: join(dir, 'fixture.json'),
         out: join(dir, `p${p}.jsonl`),
         rounds: 2,
-        origin: 5_001_500,
+        gate: true,
         roundMs: 150,
         copies: 4,
         instances: 2,
       })),
     );
+    // round 0 starts when every worker is ready: the release time, sent to each of them
+    expect(forks.map((f) => f.sent)).toEqual(Array(3).fill([{ origin: 5_000_000 }]));
   });
 
   it('a round with other than exactly one admission fails', async () => {
@@ -640,6 +644,17 @@ describe('pcaStateWorkerMain', () => {
     expect(await modes({ mode: 'race', instances: 2 })).toEqual([true, true]);
     expect(await modes({ mode: 'admit-then-die', instances: 1 })).toEqual([false]);
     expect(await modes({ mode: 'admit-then-die', instances: 2 })).toEqual([true, true]);
+  });
+
+  it('a gated worker takes round 0 from the parent after it announces itself', async () => {
+    const { full } = prepare(fake(), { copies: 0, rounds: 1, roundMs: 20, gate: true });
+    const sent: unknown[] = [];
+    vi.spyOn(process, 'send').mockImplementation(((m: unknown) => void sent.push(m) ?? true) as unknown as typeof process.send);
+    vi.spyOn(process, 'once').mockImplementation(((_e: string, fn: (m: unknown) => void) => void queueMicrotask(() => fn({ origin: 7 }))) as unknown as typeof process.once);
+    vi.spyOn(Date, 'now').mockReturnValue(1000);
+    await pcaStateWorkerMain(full);
+    expect(sent).toEqual([{ ready: true }]);
+    expect(lines(full.out)).toBe(raw(L(1, 0, 0, 0)));
   });
 
   it('waits for the start of each round in steps of at most 5 ms', async () => {

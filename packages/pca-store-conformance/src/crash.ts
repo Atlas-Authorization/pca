@@ -45,9 +45,36 @@ export interface WorkerConfig {
   values: number;
   retentionMs: number;
   opTimeoutMs: number;
+  /** Absent for a gated worker: it takes both from the parent's release message. */
+  origin?: number;
+  deadline?: number;
+  /** The worker sends `{ ready: true }` once its adapter is loaded and its clients are open, then waits for `{ origin, deadline }`. */
+  gate?: boolean;
+  seed: number;
+}
+
+/** What the parent sends a gated worker when every initial worker is ready: the run's clock. */
+export interface Release {
   origin: number;
   deadline: number;
-  seed: number;
+}
+
+/** Parent side: true when the child sent `{ ready: true }`, false when it exited first. */
+export function whenReady(ch: ChildProcess): Promise<boolean> {
+  return new Promise((res) => {
+    ch.on('message', (m) => {
+      if ((m as { ready?: boolean } | null)?.ready === true) res(true);
+    });
+    ch.on('exit', () => res(false));
+  });
+}
+
+/** Worker side: announce readiness to the parent and wait for its release message. */
+export function awaitRelease<T>(): Promise<T> {
+  return new Promise((res) => {
+    process.once('message', (m) => res(m as T));
+    process.send!({ ready: true });
+  });
 }
 
 export interface CrashResult extends WorkloadResult {
@@ -66,8 +93,6 @@ export async function runCrash(kind: OpKind, o: CrashOptions): Promise<CrashResu
   const killEveryMs = o.killEveryMs ?? 400;
   const seed = o.seed ?? Math.floor(Math.random() * 2 ** 31);
   const rand = prng(seed);
-  const origin = clock();
-  const deadline = origin + durationMs;
   const base = {
     module: o.module,
     options: o.options ?? {},
@@ -79,15 +104,14 @@ export async function runCrash(kind: OpKind, o: CrashOptions): Promise<CrashResu
     values: o.values ?? 20,
     retentionMs: o.retentionMs ?? 600_000,
     opTimeoutMs: o.opTimeoutMs ?? 5000,
-    origin,
-    deadline,
   };
+  let release: Release | undefined; // set once every initial worker is ready; later (replacement) workers get it in their config
   const live = new Set<ChildProcess>();
   const exits: Promise<void>[] = [];
   let n = 0;
-  const spawn = (): void => {
+  const spawn = (gated = false): ChildProcess => {
     const proc = `p${n}`;
-    const cfg: WorkerConfig = { ...base, proc, file: join(dir, `h-${proc}.jsonl`), seed: seed + 7919 * n };
+    const cfg: WorkerConfig = { ...base, ...(gated ? { gate: true } : release), proc, file: join(dir, `h-${proc}.jsonl`), seed: seed + 7919 * n };
     n += 1;
     const ch = fork(o.workerPath ?? join(__dirname, 'worker.js'), [JSON.stringify(cfg)], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
     live.add(ch);
@@ -99,8 +123,16 @@ export async function runCrash(kind: OpKind, o: CrashOptions): Promise<CrashResu
         });
       }),
     );
+    return ch;
   };
-  for (let i = 0; i < (o.processes ?? 3); i++) spawn();
+  // the run's clock starts when every initial worker is ready, so a slow process start cannot consume durationMs
+  const initial = Array.from({ length: o.processes ?? 3 }, () => spawn(true));
+  const ready = await Promise.all(initial.map(whenReady));
+  if (ready.includes(false)) throw new Error('a crash worker exited before it was ready');
+  const origin = clock();
+  const deadline = origin + durationMs;
+  release = { origin, deadline };
+  for (const ch of initial) ch.send(release);
   const control = o.backendCrash !== false ? await loadAdapter(o.module, o.options ?? {}) : undefined;
   let kills = 0;
   let backendCrashes = 0;
