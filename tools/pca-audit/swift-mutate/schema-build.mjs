@@ -3,13 +3,17 @@
 // (schema.mjs), builds the package and its tests ONCE, then runs every test class of the oracle targets in a process of its own with no
 // mutant active (the baseline: every class must pass) while each process records which switches it reaches.
 //   node schema-build.mjs --list=<group list: mutate.mjs schema-plan --group --list> --group=<g> --tree=<w0>/sdks/swift-pca
-//                         --pkg=<pristine sdks/swift-pca> --adv=<adv.json> --out=<dir> [--trace-workers=4] [--rounds=14] [--budget-s=1200]
+//                         --pkg=<pristine sdks/swift-pca> --out=<dir> --phase=build [--rounds=14] [--budget-s=1200]
+//   node schema-build.mjs --meta=<build's meta.json> --group=<g> --tree=<w0>/sdks/swift-pca --adv=<adv.json> --out=<dir> --phase=trace --shard=<s>/<N> [--trace-workers=4]
+// The two phases run in different jobs (the build is the same for every shard; the trace of ~600 classes took 45+ minutes in one job): build
+// writes <out>/meta.json; each trace shard runs the classes whose sorted index is = s (mod N) and writes <out>/reach-<s>.json; schema-reach-merge.mjs
+// joins the shards into reach.json and fails unless every class was traced exactly once.
 // A mutant the generator cannot hold, or whose schema text the compiler rejects, is a FALLBACK. An error on a line that holds several
 // alternatives is bisected over the next builds (schema.mjs bisectRound: the compiler names the line, not the alternative); an error on no
 // held line maps to the innermost enclosing block that holds mutants, else the whole file; the build is retried without them. A FALLBACK is decided later by
 // a real per-mutant build, never dropped. An error in a file the schema does not rewrite fails the job.
-// Writes <out>/meta.json (every mutant: id, key, schema or fallback + why), <out>/reach.json (classes [target, class, seconds], the classes
-// reaching each mutant, `unattributed`: mutants reached by a process that names no class, which skip straight to the full suite).
+// meta.json: every mutant: id, key, schema or fallback + why. reach.json (after the merge): classes [target, class, seconds], the classes
+// reaching each mutant, `unattributed`: mutants reached by a process that names no class, which skip straight to the full suite.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -17,8 +21,13 @@ import { schemaFile, switchSource, blameIds, newBlame, bisectRound } from './sch
 
 const opt = (n, d) => process.argv.slice(2).find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3) ?? d;
 const fail = (m) => { console.error(`::error::${m}`); process.exit(1); };
-const list = JSON.parse(fs.readFileSync(opt('list'), 'utf8')), g = Number(opt('group'));
-const tree = path.resolve(opt('tree')), pkg = path.resolve(opt('pkg')), out = path.resolve(opt('out')), adv = path.resolve(opt('adv'));
+const phase = opt('phase', ''), g = Number(opt('group'));
+if (phase !== 'build' && phase !== 'trace') fail('--phase=build or --phase=trace');
+const meta0 = phase === 'trace' ? JSON.parse(fs.readFileSync(opt('meta'), 'utf8')) : null;
+const list = phase === 'build' ? JSON.parse(fs.readFileSync(opt('list'), 'utf8')) : meta0.mutants;
+const tree = path.resolve(opt('tree')), pkg = path.resolve(opt('pkg', '.')), out = path.resolve(opt('out')), adv = path.resolve(opt('adv', '.'));
+const [SHARD, SHARDS] = (opt('shard', '0/1')).split('/').map(Number);
+if (!(SHARDS >= 1 && SHARD >= 0 && SHARD < SHARDS)) fail(`bad --shard=${opt('shard')}`);
 const TW = Number(opt('trace-workers', '4')), ROUNDS = Number(opt('rounds', '14')), BUDGET_MS = Number(opt('budget-s', '1200')) * 1000;
 const t0 = Date.now(), el = () => `${Math.round((Date.now() - t0) / 1000)} s`;
 fs.mkdirSync(out, { recursive: true });
@@ -26,7 +35,7 @@ const targetOfFile = (file) => file.includes('/AtlasPCASQLite/') ? 'AtlasPCASQLi
 
 // the switch travels in the environment: a child process started with an environment of its own would run unmutated
 const ENV_OK = { 'Sources/AtlasPCAVerify/SandboxHost.swift': 'the child is the wasmtime host (Rust), which holds no switch' };
-for (const top of ['Sources', 'Tests']) for (const f of fs.readdirSync(path.join(pkg, top), { recursive: true }).map(String).filter((x) => x.endsWith('.swift'))) {
+if (phase === 'build') for (const top of ['Sources', 'Tests']) for (const f of fs.readdirSync(path.join(pkg, top), { recursive: true }).map(String).filter((x) => x.endsWith('.swift'))) {
   const rel = `${top}/${f}`;
   if (/^Sources\/(AtlasPCA(VDF|Pairing|Fhe|LweOt|Mpc|MpcNet|FnDsa|Wasm|Ada|OpenSSL|Less|DkgNet|Zk)|pca-mpc-party)\//.test(rel) || /^Tests\/(?!AtlasPCA(Verify|SQLite|StepUp)Tests\/)/.test(rel)) continue;
   if (/\.environment\s*=\s*\[/.test(fs.readFileSync(path.join(pkg, rel), 'utf8')) && !ENV_OK[rel]) fail(`${rel} starts a child process with an environment of its own: the schema switch (PCA_MUTANT) would not reach it`);
@@ -57,7 +66,7 @@ function write() {
 }
 const flags = process.env.SWIFT_TEST_FLAGS ? process.env.SWIFT_TEST_FLAGS.split(/\s+/) : [];
 const hardMax = ROUNDS + 3;
-for (let round = 1; ; round++) {
+if (phase === 'build') for (let round = 1; ; round++) {
   if (round > hardMax) fail(`the schema build still fails after ${hardMax} rounds`);
   // out of rounds or time: stop bisecting, every suspect of an error line goes to the per-mutant fallback (never dropped)
   const spent = round >= ROUNDS || Date.now() - t0 > BUDGET_MS;
@@ -96,15 +105,24 @@ for (let round = 1; ; round++) {
   if (!moved) fail('the schema build failed and its errors blame no held mutant');
 }
 // a waiting alternative is never left unbuilt: the loop above ends only when none waits
-const schemaIds = new Set(list.filter((m) => !fallback.has(m.id)).map((m) => m.id));
+const schemaIds = new Set(phase === 'build' ? list.filter((m) => !fallback.has(m.id)).map((m) => m.id) : list.filter((m) => m.st === 'schema').map((m) => m.id));
+if (phase === 'build') {
+  const meta = { group: g, maxId, mutants: list.map((m) => ({ id: m.id, key: m.key, file: m.file, line: m.line, op: m.op, st: fallback.has(m.id) ? 'fallback' : 'schema', ...(fallback.has(m.id) ? { why: fallback.get(m.id) } : {}) })) };
+  fs.writeFileSync(path.join(out, 'meta.json'), JSON.stringify(meta));
+  const why = {}; for (const w of fallback.values()) { const k = w.replace(/: .*/, ''); why[k] = (why[k] ?? 0) + 1; }
+  console.error(`group ${g}: ${schemaIds.size} mutant(s) in the schema, ${fallback.size} fallback ${JSON.stringify(why)}; built at ${el()}`);
+  process.exit(0);
+}
 
 // ---- trace: every class of the oracle targets, one process each, no mutant active ----
 const targets = [...new Set(files.map(targetOfFile))];
 const ls = spawnSync('swift', ['test', 'list', '--skip-build', ...flags, '--scratch-path', path.join(tree, '.b')], { cwd: tree, encoding: 'utf8', maxBuffer: 1 << 28 });
 if (ls.status !== 0) fail(`swift test list failed: ${(ls.stderr || '').slice(-2000)}`);
-const classes = [...new Set(ls.stdout.split('\n').map((l) => /^(\w+)\.(\w+)\/\w+$/.exec(l.trim())).filter((x) => x && targets.includes(x[1])).map((x) => `${x[1]}.${x[2]}`))].sort();
-if (!classes.length) fail(`no test class listed for ${targets.join(', ')}`);
-console.error(`trace: ${classes.length} class(es) of ${targets.join(', ')}, ${TW} at a time, at ${el()}`);
+const allClasses = [...new Set(ls.stdout.split('\n').map((l) => /^(\w+)\.(\w+)\/\w+$/.exec(l.trim())).filter((x) => x && targets.includes(x[1])).map((x) => `${x[1]}.${x[2]}`))].sort();
+if (!allClasses.length) fail(`no test class listed for ${targets.join(', ')}`);
+// the global index of a class (its place in the sorted list) names it in every shard; this shard runs the indices = SHARD (mod SHARDS)
+const mine = allClasses.map((c, i) => i).filter((i) => i % SHARDS === SHARD);
+console.error(`trace shard ${SHARD}/${SHARDS}: ${mine.length} of ${allClasses.length} class(es) of ${targets.join(', ')}, ${TW} at a time, at ${el()}`);
 const wroot = path.dirname(path.dirname(tree)), copies = [tree];
 for (let k = 1; k < TW; k++) {
   const c = path.join(path.dirname(wroot), `trace${k}`);
@@ -143,7 +161,7 @@ const runClass = (dir, cls, i) => new Promise((res) => {
 });
 const results = [];
 let next = 0;
-await Promise.all(copies.map(async (dir) => { while (next < classes.length) { const i = next++; results.push(await runClass(dir, classes[i], i)); } }));
+await Promise.all(copies.map(async (dir) => { while (next < mine.length) { const i = mine[next++]; results.push(await runClass(dir, allClasses[i], i)); } }));
 for (let k = 1; k < copies.length; k++) fs.rmSync(path.join(path.dirname(wroot), `trace${k}`), { recursive: true, force: true });
 const bad = results.filter((r) => r.code !== 0 || r.failed);
 for (const r of bad.slice(0, 5)) console.error(`baseline FAILED: ${r.cls} (exit ${r.code})\n${r.tail}`);
@@ -155,10 +173,5 @@ for (const r of results) for (const l of fs.readFileSync(path.join(traceDir, `${
   (sites[id] ??= []).includes(r.i) || sites[id].push(r.i);
 }
 fs.rmSync(traceDir, { recursive: true, force: true });
-const reach = { classes: results.map((r) => [...r.cls.split('.'), Math.max(r.s, 0.1)]), sites, unattributed: [] };
-fs.writeFileSync(path.join(out, 'reach.json'), JSON.stringify(reach));
-const meta = { group: g, maxId, trace_s: results.reduce((a, r) => a + r.wall, 0), mutants: list.map((m) => ({ id: m.id, key: m.key, file: m.file, line: m.line, op: m.op, st: fallback.has(m.id) ? 'fallback' : 'schema', ...(fallback.has(m.id) ? { why: fallback.get(m.id) } : {}) })) };
-fs.writeFileSync(path.join(out, 'meta.json'), JSON.stringify(meta));
-const why = {}; for (const w of fallback.values()) { const k = w.replace(/: .*/, ''); why[k] = (why[k] ?? 0) + 1; }
-const reached = [...schemaIds].filter((id) => sites[id]).length;
-console.error(`group ${g}: ${schemaIds.size} mutant(s) in the schema (${reached} reached by some class), ${fallback.size} fallback ${JSON.stringify(why)}; done at ${el()}`);
+fs.writeFileSync(path.join(out, `reach-${SHARD}.json`), JSON.stringify({ group: g, shard: SHARD, of: SHARDS, n: allClasses.length, classes: results.map((r) => [r.i, ...r.cls.split('.'), Math.max(r.s, 0.1), r.wall]), sites }));
+console.error(`group ${g} shard ${SHARD}/${SHARDS}: ${results.length} class(es) traced; done at ${el()}`);
