@@ -88,7 +88,8 @@ for (const f of new Set([...files, root, ...envFiles])) { fs.mkdirSync(path.join
 const modFile = path.join(path.dirname(root), '__pca_schema.rs');
 const restore = () => { for (const f of new Set([...files, root, ...envFiles])) fs.copyFileSync(path.join(orig, f), f); fs.rmSync(modFile, { force: true }); };
 
-const fallback = new Map();
+const fallback = new Map(), unviable = new Set();
+const LOCAL = /^(E0277|E0369|E0368|E0599|E0271|E0600|E0614|E0608|E0604|E0605|E0606|arithmetic_overflow|unconditional_panic)$/;
 const strip = (m) => m.kind === 'cm' ? { id: m.id, kind: 'cm', file: m.file, genre: m.genre, span: m.span, replacement: m.replacement } : { id: m.id, kind: 'stmt', file: m.file, genre: m.genre, start: m.start, end: m.end, repl: m.repl };
 const build = ['test', '--no-run', '-p', pkg, '--all-features', '--profile', 'mutants', '--message-format', 'json'];
 let ranges;
@@ -143,7 +144,10 @@ for (let it = 1; ; it++) {
   if (b.status !== 0 && !errs.length) fail(`the schema build failed (exit ${b.status}) and prints no compiler error`);
   const errKeys = new Set(), unmapped = [], how = {}, shapeOfSite = new Map();
   let moved = 0;
-  const direct = (ids, why, h) => { for (const id of ids) if (!fallback.has(id)) { fallback.set(id, why); blame.deferredIds.delete(id); moved++; how[h] = (how[h] ?? 0) + 1; } };
+  // an error of a kind that depends only on the mutant's own text (an operator the operand types lack, a missing item, a deny-by-default
+  // lint such as arithmetic_overflow) inside ONE alternative's text fails the real build the same way: that mutant is unviable, which
+  // the real per-mutant build would report too (a sample of them is built for real and compared, see schema-collect)
+  const direct = (ids, why, h, code) => { for (const id of ids) if (!fallback.has(id)) { fallback.set(id, why); blame.deferredIds.delete(id); if (LOCAL.test(code)) unviable.add(id); moved++; how[h] = (how[h] ?? 0) + 1; } };
   for (const e of errs) {
     const rs = e.file && ranges[e.file];
     if (!e.file) continue; // the "aborting due to N previous errors" summary
@@ -154,8 +158,8 @@ for (let it = 1; ; it++) {
     if (best) {
       const ids = best[2].filter((id) => !fallback.has(id));
       const k = siteOf.get(best[2][0]);
-      if (ids.length === 1 && (built.get(k)?.length ?? 1) > 1) direct(ids, why, 'alternative'); // one alternative's own text
-      else if (ids.length === 1) direct(ids, why, 'single');
+      if (ids.length === 1 && (built.get(k)?.length ?? 1) > 1) direct(ids, why, 'alternative', e.code); // one alternative's own text
+      else if (ids.length === 1) direct(ids, why, 'single', e.code);
       else if (ids.length) { errKeys.add(k); if (!shapeOfSite.has(k)) shapeOfSite.set(k, e.shape); }
       continue;
     }
@@ -227,7 +231,7 @@ const schema = muts.filter((m) => !fallback.has(m.id));
 const reached = schema.filter((m) => sites[m.id] || all.has(m.id)).length;
 console.error(`reach: ${tests.length} test(s); ${reached} of ${schema.length} schema mutant(s) reached by some test (${all.size} from ${unattributed} process(es) naming no test: those get the full suite)`);
 
-fs.writeFileSync(path.join(out, 'meta.json'), JSON.stringify({ group: g, baseline_s: bl.s, mutants: muts.map((m) => ({ id: m.id, kind: m.kind, name: m.name, file: m.file, fn: m.fn, desc: m.desc, st: fallback.has(m.id) ? 'fallback' : 'schema', ...(fallback.has(m.id) ? { why: fallback.get(m.id) } : {}) })) }));
-fs.writeFileSync(path.join(out, 'dec.json'), JSON.stringify({ group: g, runs: G.runs, fallback: muts.filter((m) => fallback.has(m.id)).map((m) => ({ name: m.name, kind: m.kind, why: fallback.get(m.id) })), schema: schema.map((m) => m.name) }));
+fs.writeFileSync(path.join(out, 'meta.json'), JSON.stringify({ group: g, baseline_s: bl.s, mutants: muts.map((m) => ({ id: m.id, kind: m.kind, name: m.name, file: m.file, fn: m.fn, desc: m.desc, st: unviable.has(m.id) ? 'unviable' : fallback.has(m.id) ? 'fallback' : 'schema', ...(fallback.has(m.id) ? { why: fallback.get(m.id) } : {}) })) }));
+fs.writeFileSync(path.join(out, 'dec.json'), JSON.stringify({ group: g, runs: G.runs, fallback: muts.filter((m) => fallback.has(m.id) && !unviable.has(m.id)).map((m) => ({ name: m.name, kind: m.kind, why: fallback.get(m.id) })), unviable: muts.filter((m) => unviable.has(m.id)).map((m) => ({ name: m.name, kind: m.kind, why: fallback.get(m.id) })), schema: schema.map((m) => m.name) }));
 const why = {}; for (const w of fallback.values()) why[w] = (why[w] ?? 0) + 1;
 console.error(`group ${g}: ${schema.length} mutant(s) in the schema, ${fallback.size} fallback (real per-mutant build): ${JSON.stringify(why)}`);

@@ -22,6 +22,7 @@ const files = (d, re) => { const o = []; const w = (x) => { if (!fs.existsSync(x
 // worker-minutes per real per-mutant build + test (measured on 0.6: ~4; a mutant whose schema text failed to compile is most
 // likely unviable, which stops at the build)
 const cost = (f) => (f.why?.startsWith('schema build') ? 1.2 : 4);
+const UNV_SAMPLES = 3; // per group: mutants the schema build found unviable are also built for real, once each, and compared
 const h = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 export function fbplan(decs, cmNames, runId, budget) {
@@ -42,6 +43,7 @@ export function fbplan(decs, cmNames, runId, budget) {
     const pick = cand.reduce((a, b) => (h(`${runId}\0${a}`) <= h(`${runId}\0${b}`) ? a : b));
     samples.push({ name: pick, why: '' });
   }
+  for (const d of decs) for (const x of [...(d.unviable ?? [])].sort((a, b) => (h(`${runId}\0${a.name}`) < h(`${runId}\0${b.name}`) ? -1 : 1)).slice(0, UNV_SAMPLES)) samples.push({ name: x.name, why: 'schema build' });
   const k = (it) => (cmNames.has(it.name) ? 'cm' : 'stmt');
   return [
     ...pack(fb.filter((x) => k(x) === 'cm'), 'cm', false), ...pack(fb.filter((x) => k(x) === 'stmt'), 'stmt', false),
@@ -50,9 +52,9 @@ export function fbplan(decs, cmNames, runId, budget) {
 }
 
 const norm = (s) => (s === 'run_error' ? 'caught' : s);
-export function collect(planned, schemaRes, fbRes, sampleRes) {
+export function collect(planned, schemaRes, fbRes, sampleRes, compileRes = []) {
   const errs = [], dec = new Map();
-  for (const [src, rs] of [['schema', schemaRes], ['fallback', fbRes]]) for (const x of rs) {
+  for (const [src, rs] of [['schema', schemaRes], ['compile', compileRes], ['fallback', fbRes]]) for (const x of rs) {
     if (!planned.has(x.name)) errs.push(`${src} result for a mutant not in the plan: ${x.name}`);
     else if (dec.has(x.name)) errs.push(`two decisions for ${x.name} (${dec.get(x.name).src} and ${src})`);
     else dec.set(x.name, { src, status: x.status });
@@ -61,7 +63,7 @@ export function collect(planned, schemaRes, fbRes, sampleRes) {
   let same = 0;
   for (const s of sampleRes) {
     const d = dec.get(s.name);
-    if (!d || d.src !== 'schema') errs.push(`sample ${s.name} is not a schema-decided mutant`);
+    if (!d || (d.src !== 'schema' && d.src !== 'compile')) errs.push(`sample ${s.name} is not a schema-decided mutant (run or compile)`);
     else if (norm(d.status) !== norm(s.status)) errs.push(`SCHEMA MISMATCH: ${s.name}: schema ${d.status}, real build ${s.status}`);
     else same++;
   }
@@ -81,6 +83,11 @@ if (argv.includes('--self-test')) {
   t.push([fp.filter((e) => e.sample).flatMap((e) => e.names).length === 2, 'one sample per run shard']);
   t.push([fp.filter((e) => !e.sample).flatMap((e) => e.names).sort().join() === 'f1,f2', 'every fallback planned once']);
   t.push([fp.every((e) => e.est <= 4), 'the budget holds']);
+  const okc = collect(new Set(['a', 'u']), [{ name: 'a', status: 'caught' }], [], [{ name: 'u', status: 'unviable' }], [{ name: 'u', status: 'unviable' }]);
+  t.push([okc.errs.length === 0 && okc.same === 1, 'a compile-decided mutant is one decision and its sample is compared']);
+  t.push([collect(new Set(['a', 'u']), [{ name: 'a', status: 'caught' }], [], [{ name: 'u', status: 'caught' }], [{ name: 'u', status: 'unviable' }]).errs.some((e) => e.startsWith('SCHEMA MISMATCH')), 'a compile-decided mutant that builds for real fails']);
+  const fu = fbplan([{ runs: 1, schema: ['x1'], fallback: [], unviable: [{ name: 'u1', why: 'schema build: E0277' }] }], new Set(['x1', 'u1']), '7', 4);
+  t.push([fu.filter((e) => !e.sample).length === 0 && fu.filter((e) => e.sample).flatMap((e) => e.names).sort().join() === 'u1,x1', 'unviable mutants are sampled, never planned as fallback']);
   const bad = t.filter(([c]) => !c);
   for (const [, w] of bad) console.error('self-test failed: ' + w);
   if (bad.length) process.exit(1);
@@ -108,7 +115,8 @@ if (cmd === 'fbplan') {
     const isCm = shard <= c.cm;
     include.push({ key: c.key, pkg: c.pkg, dir: c.dir, exclude: ex(c), shard, of: c.cm + c.stmt, kind: isCm ? 'cm' : 'stmt', k0: isCm ? shard - 1 : shard - c.cm - 1, kof: isCm ? c.cm : c.stmt, names: '', sample: false });
   }
-  const nf = decs.reduce((a, d) => a + d.fallback.length, 0), ns = plan.filter((e) => e.sample).reduce((a, e) => a + e.names.length, 0);
+  const nf = decs.reduce((a, d) => a + d.fallback.length, 0), nu = decs.reduce((a, d) => a + (d.unviable ?? []).length, 0), ns = plan.filter((e) => e.sample).reduce((a, e) => a + e.names.length, 0);
+  console.error(`unviable by the schema build (not planned for real builds, ${Math.min(UNV_SAMPLES, 99)} per group sampled): ${nu}`);
   console.error(`fallback: ${nf} mutant(s) in ${plan.filter((e) => !e.sample).length} job(s); samples: ${ns} in ${plan.filter((e) => e.sample).length} job(s); ${include.length} shard job(s) in all`);
   const why = {}; for (const d of decs) for (const f of d.fallback) { const w = f.why.replace(/: E\d+.*/, ''); why[w] = (why[w] ?? 0) + 1; }
   console.error('fallback reasons: ' + JSON.stringify(why));
@@ -123,13 +131,14 @@ const sres = files(opt('sres'), /^results\.json$/), fres = files(opt('fres'), /^
 const schemaRes = sres.flatMap(rdj), fb = [], samples = [];
 for (const f of fres) (fs.existsSync(path.join(path.dirname(f), 'SAMPLE')) ? samples : fb).push(...rdj(f));
 const want = decs.reduce((a, d) => a + d.runs, 0);
-const { errs, dec, same } = collect(planned, schemaRes, fb, samples);
+const compileRes = decs.flatMap((d) => (d.unviable ?? []).map((x) => ({ name: x.name, status: 'unviable' })));
+const { errs, dec, same } = collect(planned, schemaRes, fb, samples, compileRes);
 if (sres.length !== want) errs.push(`${sres.length} schema run result file(s), the plan has ${want} run shards`);
-const sampleWant = decs.reduce((a, d) => a + Math.min(d.runs, d.schema.length), 0);
+const sampleWant = decs.reduce((a, d) => a + Math.min(d.runs, d.schema.length) + Math.min(UNV_SAMPLES, (d.unviable ?? []).length), 0);
 if (samples.length !== sampleWant) errs.push(`${samples.length} sample result(s), the plan has ${sampleWant}`);
 for (const e of errs.slice(0, 50)) console.error('::error::' + e);
 if (errs.length) { console.error(`${errs.length} problem(s)`); process.exit(1); }
-console.log(`${planned.size} mutant(s): ${schemaRes.length} decided by the schema runs, ${fb.length} by real per-mutant builds (fallback); ${same}/${samples.length} sample(s) identical both ways`);
+console.log(`${planned.size} mutant(s): ${schemaRes.length} decided by the schema runs, ${compileRes.length} unviable by the schema build, ${fb.length} by real per-mutant builds (fallback); ${same}/${samples.length} sample(s) identical both ways`);
 
 // the run errors of the deciders (schema runs + fallback shards; a sample's are duplicates of its schema run's)
 const runErrors = [];

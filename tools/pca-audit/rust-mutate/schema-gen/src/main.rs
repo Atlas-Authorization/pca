@@ -755,12 +755,30 @@ pub fn gen_file(src: &str, muts: &[In], p: &str, fb: &mut BTreeMap<u32, String>)
     let mut sc = Scan { src, st: &st, info: Info::default(), chain: None };
     sc.visit_file(&ast);
     let info = sc.info;
-    for _round in 0..4 {
+    let (mut round, mut parse_rounds) = (0, 0);
+    while round < 4 {
         let (sites, roots) = build_sites(src, &info, muts, fb);
         let (out, ranges) = render(src, &sites, &roots, p);
         if too_big(out.len(), src.len()) {
             return Err(format!("the generated file is {} bytes for a {} byte source (more than {}x): a schema form copies too much", out.len(), src.len(), MAX_GROWTH));
         }
+        // An alternative whose text does not parse (its real mutant cannot compile either: `x as u64 > y` mutated to `<` reads as a
+        // generic argument list) must not take the whole file with it: the parse error's position names the smallest mutated text
+        // around it, whose mutants go to the real build, and the file is written again.
+        if let Err(e) = syn::parse_file(&out) {
+            let at = e.span().start();
+            let hit = off(&out, &line_starts(&out), at).and_then(|o| ranges.iter().filter(|r| r.0 <= o && o <= r.1).min_by_key(|r| r.1 - r.0));
+            if let Some(r) = hit {
+                if parse_rounds < 2000 && r.2.iter().any(|id| !fb.contains_key(id)) {
+                    parse_rounds += 1;
+                    for &id in &r.2 {
+                        fb.entry(id).or_insert_with(|| "the mutated text does not parse".to_string());
+                    }
+                    continue;
+                }
+            }
+        }
+        round += 1;
         let live: Vec<u32> = sites.iter().flat_map(|s| s.mus.iter().map(|m| m.id)).filter(|id| !fb.contains_key(id)).collect();
         let bad = match round_trip(src, &out, muts, &live) {
             Ok(b) => b,
@@ -1017,6 +1035,17 @@ mod tests {
         assert!(!too_big(1000, 100));
         assert!(!too_big(MAX_GROWTH * 100 + 65536, 100));
         assert!(too_big(MAX_GROWTH * 100 + 65537, 100));
+    }
+
+    #[test]
+    fn an_alternative_that_does_not_parse_falls_back_alone() {
+        // `x as u64 > y` mutated to `<` reads as the start of a generic argument list: that one alternative is no valid Rust
+        let src = "fn f(x: u32, y: u64) -> bool { x as u64 > y }\nfn g(a: u32, b: u32) -> u32 { a + b }\n";
+        let muts = vec![mu(src, 1, "BinaryOperator", ">", 0, "<"), mu(src, 2, "BinaryOperator", ">", 0, "=="), mu(src, 3, "BinaryOperator", "+", 0, "-")];
+        let (out, fb) = run_gen(src, &muts);
+        assert_eq!(fb.keys().copied().collect::<Vec<_>>(), vec![1], "{fb:?}\n{out}");
+        assert!(syn::parse_file(&out).is_ok(), "{out}");
+        assert!(out.contains(&format!("{P}(2)")) && out.contains(&format!("{P}(3)")) && !out.contains(&format!("{P}(1)")), "{out}");
     }
 
     #[test]
