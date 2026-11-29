@@ -12,7 +12,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { run, durations, fwdEnv, unshift } from './schema-lib.mjs';
+import { Readable } from 'node:stream';
+import { run, durations, fwdEnv, unshift, collectErrors, cargoJson, blocks, shapeOf, newBlame, bisectRound } from './schema-lib.mjs';
 
 if (process.argv.includes('--self-test')) {
   const ok = (c, m) => { if (!c) { console.error(`self-test failed: ${m}`); process.exit(1); } };
@@ -28,6 +29,23 @@ if (process.argv.includes('--self-test')) {
   ok(fwdEnv('Command::env_clear(&mut c);', 'k') === null, 'a clear in another form is refused');
   ok(fwdEnv('c.env_remove("PCA_MUTANT");', 'k') === null && fwdEnv('c.env_remove("PCA_SCHEMA_TRACE");', 'k') === null, 'removing the switch is refused');
   ok(fwdEnv('c.env_remove("HOME");', 'k').ins.length === 0, 'other variables are untouched');
+  // the build output is streamed: a synthetic ~600 MB stream (more than a node string can hold) of warnings with errors between
+  const warn = `{"reason":"compiler-message","message":{"level":"warning","message":"unused","rendered":"${'w'.repeat(1000)}","spans":[]}}\n`.repeat(1000);
+  const err = (b, c) => `{"reason":"compiler-message","message":{"level":"error","message":"mismatched types: expected \`u8\`","code":{"code":"${c}"},"rendered":"${'é'.repeat(5000)}","spans":[{"file_name":"a.rs","byte_start":${b},"is_primary":true}]}}\n`;
+  const big = (async function* () { for (let i = 0; i < 640; i++) { yield i % 200 === 0 ? err(i, 'E0308') + warn : warn; } yield err(7, 'E0599').slice(0, 40); yield err(7, 'E0599').slice(40).replace(/\n$/, ''); })();
+  const ts = Date.now(), big1 = await collectErrors(Readable.from(big, { objectMode: false }));
+  ok(big1.bytes > 0x1fffffe8, `the stream is larger than a string can be (${big1.bytes})`);
+  ok(big1.errs.length === 5 && big1.errs[0].file === 'a.rs' && big1.errs[0].start === 0 && big1.errs[4].code === 'E0599' && big1.errs[4].start === 7, 'errors found in a huge stream, an unterminated last line included');
+  ok(big1.errs[0].text.length === 3000 && big1.errs.filter((e) => e.text).length === 3 + 1 && big1.errs[0].shape === shapeOf('E0308', 'mismatched types: expected `u8`'), 'rendered text capped; full text only for the first errors of a shape');
+  console.error(`streamed ${(big1.bytes / 1e6).toFixed(0)} MB in ${((Date.now() - ts) / 1000).toFixed(1)} s`);
+  // a multibyte char split across chunks, a non-JSON line, a warning mentioning "level":"error" in its text
+  const enc = Buffer.from(err(1, 'E1') + 'not json\n' + warn.slice(0, 100).replace('unused', '\\"level\\":\\"error\\"') + '\n');
+  const r2 = await collectErrors(Readable.from([enc.subarray(0, 140), enc.subarray(140, 141), enc.subarray(141)], { objectMode: false }));
+  ok(r2.errs.length === 1 && r2.errs[0].text.startsWith('éé'), 'split multibyte chars survive');
+  // blocks: braces in strings, chars, comments and raw strings do not count
+  const bt = 'fn f() { let a = "}{"; let b = \'{\'; // }\n let c = r#"}"#; /* { */ g(|x: &\'a u8| { 1 }); }';
+  const bs = blocks(bt);
+  ok(bs.length === 2 && bs.some((b) => bt.slice(b.open, b.close + 1).startsWith('{ let a') && bt.slice(b.open, b.close + 1).endsWith('); }')) && bs.some((b) => bt.slice(b.open, b.close + 1) === '{ 1 }'), 'block scanner');
   console.log('schema-build self-test ok');
   process.exit(0);
 }
@@ -37,7 +55,7 @@ const dd = argv.indexOf('--');
 const mine = dd < 0 ? argv : argv.slice(0, dd), extra = dd < 0 ? [] : argv.slice(dd + 1);
 const opt = (n) => mine.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
 const [L, g, pkg, krate, root, genBin, out] = [opt('list'), Number(opt('group')), opt('pkg'), opt('crate'), opt('root'), opt('gen'), path.resolve(opt('out'))];
-const T = process.env.RUNNER_TEMP || '/tmp', ws = process.cwd();
+const started = Date.now(), T = process.env.RUNNER_TEMP || '/tmp', ws = process.cwd();
 const fail = (m) => { console.error(`::error::${m}`); process.exit(1); };
 fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });
 
@@ -75,16 +93,35 @@ const strip = (m) => m.kind === 'cm' ? { id: m.id, kind: 'cm', file: m.file, gen
 const build = ['test', '--no-run', '-p', pkg, '--all-features', '--profile', 'mutants', '--message-format', 'json'];
 let ranges;
 const shifts = new Map(); // file -> fwdEnv's inserts this round (rustc's offsets are mapped back to schema-gen's text)
+// the alternatives of one site build together, so a compiler error that names the site (not one alternative) is bisected over its
+// alternatives (schema.mjs bisectRound, shared with the Swift build): half are held back and built next, a single suspect left on an
+// error site is a fallback, with the rounds / time spent every suspect is. An error inside one alternative's own text is that mutant's.
+const ROUNDS = Number(opt('rounds') ?? 12), BUDGET_MS = Number(opt('budget-s') ?? 1500) * 1000;
+const blame = newBlame(), siteOf = new Map(); // siteOf: id -> its site (stable across rounds; the written offsets are not)
+const sortedRanges = (rs) => [...rs].sort((x, y) => y[2].length - x[2].length);
 for (let it = 1; ; it++) {
-  if (it > 10) fail('the schema build still fails after 10 rounds');
+  if (it > ROUNDS + 3) fail(`the schema build still fails after ${ROUNDS + 3} rounds`);
+  const spent = it >= ROUNDS || Date.now() - started > BUDGET_MS;
   restore();
   const inFile = path.join(T, 'schema-in.json'), outFile = path.join(T, 'schema-out.json');
-  fs.writeFileSync(inFile, JSON.stringify({ root, crate: krate, orig, mutants: muts.filter((m) => !fallback.has(m.id)).map(strip) }));
+  fs.writeFileSync(inFile, JSON.stringify({ root, crate: krate, orig, mutants: muts.filter((m) => !fallback.has(m.id) && !blame.deferredIds.has(m.id)).map(strip) }));
   const gr = spawnSync(genBin, [inFile, outFile], { stdio: 'inherit' });
   if (gr.status !== 0) fail('schema-gen failed');
   const go = JSON.parse(fs.readFileSync(outFile, 'utf8'));
-  for (const [id, why] of Object.entries(go.fallback)) fallback.set(Number(id), why);
+  for (const [id, why] of Object.entries(go.fallback)) { fallback.set(Number(id), why); blame.deferredIds.delete(Number(id)); }
   ranges = go.ranges;
+  const written = new Map(), built = new Map(); // written: file -> the generator's text (latin1); built: site -> ids held this round
+  for (const [f, rs] of Object.entries(ranges)) {
+    if (!rs.length) continue;
+    written.set(f, fs.readFileSync(f, 'latin1'));
+    for (const [, , ids] of sortedRanges(rs)) for (const id of ids) {
+      if (!siteOf.has(id)) siteOf.set(id, `${f}:${ids[0]}`);
+      const k = siteOf.get(id);
+      if (!built.has(k)) built.set(k, new Set());
+      built.get(k).add(id);
+    }
+  }
+  for (const [k, v] of built) built.set(k, [...v]);
   shifts.clear();
   for (const f of envFiles) {
     const r = fwdEnv(fs.readFileSync(f, 'latin1'), krate);
@@ -92,32 +129,54 @@ for (let it = 1; ; it++) {
     fs.writeFileSync(f, r.text, 'latin1');
     shifts.set(f, r.ins);
   }
-  const t0 = Date.now();
-  const b = spawnSync('cargo', build, { encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'inherit'] });
-  const errs = [];
-  for (const l of (b.stdout || '').split('\n')) {
-    if (!l.startsWith('{')) continue;
-    let j; try { j = JSON.parse(l); } catch { continue; }
-    if (j.reason !== 'compiler-message' || j.message?.level !== 'error') continue;
-    const sp = (j.message.spans || []).find((s) => s.is_primary);
-    const ins = sp && shifts.get(sp.file_name);
-    errs.push({ file: sp?.file_name, at: ins ? unshift(ins, sp.byte_start) : sp?.byte_start, code: j.message.code?.code || '', text: j.message.rendered || j.message.message });
-  }
-  console.error(`round ${it}: build ${b.status === 0 ? 'ok' : `failed with ${errs.length} error(s)`} in ${((Date.now() - t0) / 1000).toFixed(0)}s; ${fallback.size} fallback so far`);
-  if (b.status === 0) break;
-  const now = new Set(), unmapped = [];
+  const t1 = Date.now();
+  const b = await cargoJson(build);
+  const errs = b.errs.map((e) => { const ins = shifts.get(e.file); return { ...e, at: ins && e.start !== undefined ? unshift(ins, e.start) : e.start }; });
+  const nHeld = [...built.values()].reduce((a, v) => a + v.length, 0);
+  console.error(`round ${it}: build ${b.status === 0 ? 'ok' : `failed with ${errs.length} error(s)`} in ${((Date.now() - t1) / 1000).toFixed(0)}s (${(b.bytes / 1e6).toFixed(0)} MB of output); ${nHeld} held, ${fallback.size} fallback, ${blame.deferredIds.size} waiting${spent ? ', bisect budget spent' : ''}`);
+  const shapes = new Map();
+  for (const e of errs) { const x = shapes.get(e.shape) ?? { n: 0, text: e.text }; x.n++; shapes.set(e.shape, x); }
+  const top = [...shapes].sort((x, y) => y[1].n - x[1].n).slice(0, 10);
+  for (const [k, x] of top) console.error(`  ${x.n} x ${k}`);
+  for (const [, x] of top.slice(0, 3)) console.error(x.text.split('\n').slice(0, 14).join('\n'));
+  if (b.status === 0 && !blame.deferredIds.size) break;
+  if (b.status !== 0 && !errs.length) fail(`the schema build failed (exit ${b.status}) and prints no compiler error`);
+  const errKeys = new Set(), unmapped = [], how = {}, shapeOfSite = new Map();
+  let moved = 0;
+  const direct = (ids, why, h) => { for (const id of ids) if (!fallback.has(id)) { fallback.set(id, why); blame.deferredIds.delete(id); moved++; how[h] = (how[h] ?? 0) + 1; } };
   for (const e of errs) {
     const rs = e.file && ranges[e.file];
-    if (!rs) { if (e.file) unmapped.push(e); continue; }
+    if (!e.file) continue; // the "aborting due to N previous errors" summary
+    if (!rs) { unmapped.push(e); continue; }
     let best = null;
-    for (const [s, t, ids] of rs) if (s <= e.at && e.at <= t && (!best || t - s < best[1] - best[0])) best = [s, t, ids];
-    // an error in a rewritten file outside every mutated region: every mutant of that file goes to the real build
-    const ids = best ? best[2] : muts.filter((m) => m.file === e.file && !fallback.has(m.id)).map((m) => m.id);
-    for (const id of ids) if (!fallback.has(id)) { now.add(id); fallback.set(id, `schema build: ${e.code || 'error'}${best ? '' : ' (outside every mutated region; whole file)'}`); }
+    for (const r of rs) if (r[0] <= e.at && e.at <= r[1] && (!best || r[1] - r[0] < best[1] - best[0])) best = r;
+    const why = `schema build: ${e.shape.slice(0, 80)}`;
+    if (best) {
+      const ids = best[2].filter((id) => !fallback.has(id));
+      const k = siteOf.get(best[2][0]);
+      if (ids.length === 1 && (built.get(k)?.length ?? 1) > 1) direct(ids, why, 'alternative'); // one alternative's own text
+      else if (ids.length === 1) direct(ids, why, 'single');
+      else if (ids.length) { errKeys.add(k); if (!shapeOfSite.has(k)) shapeOfSite.set(k, e.shape); }
+      continue;
+    }
+    // outside every mutated region: the innermost block that holds any (else the whole file) goes to the real build
+    const text = written.get(e.file), all = rs.flatMap((r) => r[2]);
+    let ids = all, h = 'file';
+    if (text) {
+      for (const bl of blocks(text).filter((x) => x.open <= e.at && e.at <= x.close).sort((x, y) => (x.close - x.open) - (y.close - y.open))) {
+        const inside = rs.filter((r) => r[0] >= bl.open && r[1] <= bl.close).flatMap((r) => r[2]);
+        if (inside.length) { ids = inside; h = 'block'; break; }
+      }
+    }
+    direct(ids, `${why} (outside every mutated region; ${h})`, h);
   }
-  for (const e of [...errs.slice(0, 5), ...unmapped.slice(0, 5)]) console.error(e.text.split('\n').slice(0, 12).join('\n'));
-  if (unmapped.length) fail(`${unmapped.length} build error(s) in files the schema does not rewrite (e.g. ${unmapped[0].file}): a schema form that leaks out of its function`);
-  if (!now.size) fail(`the schema build failed (exit ${b.status}) and no error maps to a mutant`);
+  if (unmapped.length) {
+    for (const e of unmapped.slice(0, 5)) console.error(e.text);
+    fail(`${unmapped.length} build error(s) in files the schema does not rewrite (e.g. ${unmapped[0].file}): a schema form that leaks out of its function`);
+  }
+  moved += bisectRound(blame, built, errKeys, fallback, (k) => `schema build (site): ${(shapeOfSite.get(k) ?? '').slice(0, 80)}`, spent);
+  console.error(`  ${errKeys.size} site(s) bisected or settled; moved to the real build by scope: ${JSON.stringify(how)}`);
+  if (!moved) fail('the schema build failed and its errors blame no held mutant');
 }
 
 // the run shards' binaries: nextest's archive (test binaries, the non-test binaries behind CARGO_BIN_EXE_*, linked paths, build

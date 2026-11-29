@@ -74,3 +74,15 @@ describe('detLog2 and detExp: boundaries, tiny arguments and the exact rounding 
     expect(detExp(7 * 2 ** -53)).toBe(1 + 2 ** -50);
   });
 });
+
+describe('detExp: the range reduction k = floor((X + LN2/2) / LN2) rounds toward minus infinity for negative X', () => {
+  // Each argument is just past -LN2/2, where floor and truncating division of a negative numerator differ by one. A different k gives the
+  // same real value but a different 2^-96 truncation error, and these arguments sit within that error of a rounding boundary of the
+  // final double, so the last bit shows which k was used.
+  it('negative arguments just beyond -ln2/2 give the bits of the floor reduction', () => {
+    expect(detExp(-0.34674012053531894)).toBe(0.706989036318033);
+    expect(detExp(-0.34677657688121794)).toBe(0.7069632625509897);
+    expect(detExp(-0.3467112296652876)).toBe(0.7070094621414533);
+    expect(detExp(-0.34670000000000001)).toBeCloseTo(Math.exp(-0.3467), 14);
+  });
+});

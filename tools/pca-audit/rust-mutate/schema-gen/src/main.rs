@@ -22,7 +22,8 @@
 //!   let-else branch forced:  if m(a) { D } <let statement>
 //!   deleted match arm:  <pattern> if !m(a) => <body>     (the value falls through to the later arms, as with the arm deleted)
 //! Not expressible, so always a fallback: const fn (no runtime switch in const evaluation), async fn and fns returning `impl Trait`
-//! (both branches must have one type), struct-field deletion, anything outside a fn, and a mutant whose region partly overlaps
+//! (both branches must have one type), const contexts and patterns inside a fn (a fn-local const / static, a const block, an array
+//! length, a const generic argument, an enum discriminant), a match-arm deletion with no other catch-all arm (E0004), struct-field deletion, anything outside a fn, and a mutant whose region partly overlaps
 //! another's. Every schema mutant is checked by ROUND TRIP before it is kept: the written file is parsed back, every switch is
 //! collapsed for that mutant alone, and the enclosing item must equal (as a fully parenthesized token tree) the same item of the file
 //! with cargo-mutants' / stmt-mut's own replacement applied; the unmutated collapse must equal the original. A mismatch is a fallback.
@@ -77,7 +78,8 @@ struct Info {
     bodies: HashMap<(usize, usize), usize>,
     bin: HashMap<usize, (usize, usize, usize)>, // operator start -> (operator end, chain start, chain end)
     un: HashMap<usize, (usize, usize, usize)>,  // operator start -> (operator end, expression start, expression end)
-    arms: HashMap<usize, (usize, usize, bool)>, // arm start -> (arm end, `=>` start, has a guard)
+    arms: HashMap<usize, (usize, usize, bool, bool)>, // arm start -> (arm end, `=>` start, has a guard, another arm catches everything)
+    noswitch: Vec<(usize, usize)>,              // const contexts and patterns inside a fn: no runtime `if` is allowed there
     guards: HashMap<usize, usize>,              // guard expression start -> end
 }
 
@@ -95,7 +97,20 @@ impl<'ast> Visit<'ast> for HasImpl {
     }
 }
 
+fn catch_all(p: &syn::Pat) -> bool {
+    match p {
+        syn::Pat::Wild(_) => true,
+        // a lowercase binding (an uppercase one is a unit variant or a const)
+        syn::Pat::Ident(i) => i.subpat.is_none() && i.ident.to_string().starts_with(|c: char| c.is_lowercase() || c == '_'),
+        _ => false,
+    }
+}
+
 impl Scan<'_> {
+    fn nosw(&mut self, sp: Span) {
+        let r = self.r(sp);
+        self.info.noswitch.push(r);
+    }
     fn r(&self, sp: Span) -> (usize, usize) {
         r(self.src, self.st, sp)
     }
@@ -115,6 +130,52 @@ impl Scan<'_> {
 }
 
 impl<'ast> Visit<'ast> for Scan<'_> {
+    // const contexts (a fn-local const / static, a const block, an array length, a const generic argument, an enum discriminant,
+    // an associated const) and patterns cannot hold a runtime switch: a mutant inside one is a fallback (see classify)
+    fn visit_item_const(&mut self, i: &'ast syn::ItemConst) {
+        self.nosw(i.span());
+        visit::visit_item_const(self, i);
+    }
+    fn visit_item_static(&mut self, i: &'ast syn::ItemStatic) {
+        self.nosw(i.span());
+        visit::visit_item_static(self, i);
+    }
+    fn visit_impl_item_const(&mut self, i: &'ast syn::ImplItemConst) {
+        self.nosw(i.span());
+        visit::visit_impl_item_const(self, i);
+    }
+    fn visit_trait_item_const(&mut self, i: &'ast syn::TraitItemConst) {
+        self.nosw(i.span());
+        visit::visit_trait_item_const(self, i);
+    }
+    fn visit_expr_const(&mut self, i: &'ast syn::ExprConst) {
+        self.nosw(i.span());
+        visit::visit_expr_const(self, i);
+    }
+    fn visit_expr_repeat(&mut self, i: &'ast syn::ExprRepeat) {
+        self.nosw(i.len.span());
+        visit::visit_expr_repeat(self, i);
+    }
+    fn visit_type_array(&mut self, i: &'ast syn::TypeArray) {
+        self.nosw(i.len.span());
+        visit::visit_type_array(self, i);
+    }
+    fn visit_generic_argument(&mut self, i: &'ast syn::GenericArgument) {
+        if let syn::GenericArgument::Const(c) = i {
+            self.nosw(c.span());
+        }
+        visit::visit_generic_argument(self, i);
+    }
+    fn visit_variant(&mut self, i: &'ast syn::Variant) {
+        if let Some((_, d)) = &i.discriminant {
+            self.nosw(d.span());
+        }
+        visit::visit_variant(self, i);
+    }
+    fn visit_pat(&mut self, i: &'ast syn::Pat) {
+        self.nosw(i.span());
+        visit::visit_pat(self, i);
+    }
     fn visit_item_fn(&mut self, i: &'ast syn::ItemFn) {
         self.func(i.span(), &i.sig, &i.block);
         visit::visit_item_fn(self, i);
@@ -145,10 +206,12 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                     self.info.un.insert(a, (z, s, t));
                 }
                 Expr::Match(m) => {
-                    for arm in &m.arms {
+                    for (n, arm) in m.arms.iter().enumerate() {
+                        // cargo-mutants deletes an arm only next to a catch-all; the guarded form needs one too (else E0004)
+                        let other = m.arms.iter().enumerate().any(|(j, a)| j != n && a.guard.is_none() && catch_all(&a.pat));
                         let (s, t) = self.r(arm.span());
                         let fa = self.r(arm.fat_arrow_token.span()).0;
-                        self.info.arms.insert(s, (t, fa, arm.guard.is_some()));
+                        self.info.arms.insert(s, (t, fa, arm.guard.is_some(), other));
                         if let Some((_, g)) = &arm.guard {
                             let (gs, ge) = self.r(g.span());
                             self.info.guards.insert(gs, ge);
@@ -216,6 +279,9 @@ fn classify(m: &In, src: &str, info: &Info) -> Result<(usize, usize, K, Mu), Str
     if f.imp {
         return Err("fn returning impl Trait".into());
     }
+    if info.noswitch.iter().any(|&(s, e)| s <= m.a && m.b <= e) {
+        return Err("const context or pattern".into());
+    }
     let mu = Mu { id: m.id, a: m.a, b: m.b, repl: m.real.clone() };
     let whole = |k: K| Ok((m.a, m.b, k, mu.clone()));
     let miss = |what: &str| Err(format!("no {what} at the span"));
@@ -230,7 +296,8 @@ fn classify(m: &In, src: &str, info: &Info) -> Result<(usize, usize, K, Mu), Str
             _ => miss("unary operator"),
         },
         "MatchArm" => match info.arms.get(&m.a) {
-            Some(&(z, fa, false)) if z == m.b && m.real.is_empty() => whole(K::Arm(fa)),
+            Some(&(z, fa, false, true)) if z == m.b && m.real.is_empty() => whole(K::Arm(fa)),
+            Some(&(_, _, false, false)) => Err("match arm without another catch-all arm (exhaustiveness)".into()),
             _ => miss("guardless match arm"),
         },
         "MatchArmGuard" => match info.guards.get(&m.a) {
@@ -922,6 +989,30 @@ mod tests {
         assert_eq!(fb[&2], "async fn");
         assert_eq!(fb[&3], "fn returning impl Trait");
         assert_eq!(fb[&4], "outside a function");
+    }
+
+    #[test]
+    fn const_contexts_and_patterns_inside_a_fn_fall_back() {
+        let src = "fn f(x: i32) -> usize {\n const K: usize = 2 + 3;\n let a = [0u8; 2 * 3];\n let b = match x { -5..=-1 => 1, _ => 2 };\n K + a.len() + b }\n";
+        let muts = vec![
+            mu(src, 1, "BinaryOperator", "+", 0, "-"),
+            mu(src, 2, "BinaryOperator", "*", 0, "+"),
+            mu(src, 3, "UnaryOperator", "-", 1, ""),
+            mu(src, 4, "BinaryOperator", "+", 1, "-"),
+        ];
+        let (out, fb) = run_gen(src, &muts);
+        for id in 1..=3 {
+            assert_eq!(fb[&id], "const context or pattern", "{id}: {out}");
+        }
+        assert!(!fb.contains_key(&4), "an ordinary operator is still held: {fb:?}");
+    }
+
+    #[test]
+    fn a_deleted_arm_needs_another_catch_all() {
+        let src = "fn f(x: u8) -> u8 { match x { 0 => 1, 1 => 2, _ => 3 } }\nfn g(x: bool) -> u8 { match x { true => 1, false => 2 } }\n";
+        let (_, fb) = run_gen(src, &[mu(src, 1, "MatchArm", "0 => 1,", 0, ""), mu(src, 2, "MatchArm", "true => 1,", 0, "")]);
+        assert!(!fb.contains_key(&1), "{fb:?}");
+        assert!(fb[&2].starts_with("match arm without another catch-all"), "{fb:?}");
     }
 
     #[test]

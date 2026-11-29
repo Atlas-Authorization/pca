@@ -354,6 +354,25 @@ module Oracle
     false
   end
 
+  # The corpus stages after the kill tests (names are the units a mutant's selected tests may name, see Oracle.only).
+  def stage_list
+    [['stage:core_vectors', -> { check_vectors(Corpus.core, 'core') }],
+     ['stage:core_prims', -> { Corpus.prim_failures(Corpus.core).empty? }],
+     ['stage:core_snapshot', -> { check_snapshot_prims(Corpus.core, 'core') }],
+     ['stage:inputs', -> { check_inputs }],
+     ['stage:adv_vectors', -> { check_vectors(Corpus.adv, 'adv') }],
+     ['stage:adv_snapshot', -> { check_snapshot_prims(Corpus.adv, 'adv') }]]
+  end
+
+  # every unit the oracle runs, in order: [name, callable] (coverage.rb records which library lines each executes)
+  def units = @tests + stage_list
+
+  # Per-test selection (mutate.rb, from the coverage job's data): a Set of the names of the tests and stages to run, nil for all.
+  # A mutant is judged by the tests that execute its line; the others cannot see it.
+  class << self
+    attr_accessor :only
+  end
+
   def run
     return false unless fresh_load_ok?
 
@@ -368,6 +387,8 @@ module Oracle
       end
       return true
     end
+    only = Oracle.only
+    tests = tests.select { |n, _| only.include?(n) } if only
     if (h = Oracle.hint) && !h.empty?
       front = h.filter_map { |n| tests.find { |t| t[0] == n } }
       tests = front + (tests - front)
@@ -377,12 +398,8 @@ module Oracle
     end
     # every other conformance table (merkle, params_digest, threshold_share/set, signer_set_hash, chain_pin, pq_artifact,
     # malformed, depth): conformance.rb checks them, so the oracle must too
-    stages = [['stage:core_vectors', -> { check_vectors(Corpus.core, 'core') }],
-              ['stage:core_prims', -> { Corpus.prim_failures(Corpus.core).empty? }],
-              ['stage:core_snapshot', -> { check_snapshot_prims(Corpus.core, 'core') }],
-              ['stage:inputs', -> { check_inputs }],
-              ['stage:adv_vectors', -> { check_vectors(Corpus.adv, 'adv') }],
-              ['stage:adv_snapshot', -> { check_snapshot_prims(Corpus.adv, 'adv') }]]
+    stages = stage_list
+    stages = stages.select { |n, _| only.include?(n) } if only
     stages.each { |name, fn| return kill!(name) if verdict(name) { fn.call } }
     true
   end
