@@ -6,7 +6,7 @@
  * (the counterexample is a recorded history that no sequential order explains), unless the adapter itself is mis-wired.
  */
 import { checkHistory, formatOps, type CheckOptions, type KeyResult } from './check';
-import { runCrash, type CrashOptions } from './crash';
+import { runCrash, WorkerNotReadyError, type CrashOptions } from './crash';
 import { runBurst, runConcurrent, runDurability, runRetention, type WorkloadOptions, type WorkloadResult } from './harness';
 import type { OpKind } from './model';
 import type { StoreAdapter } from './types';
@@ -92,7 +92,12 @@ export async function runTest(adapter: StoreAdapter, test: TestName, kind: OpKin
           ? await runRetention(adapter, kind, opts)
           : test === 'durability'
             ? await runDurability(adapter, kind, opts)
-            : await runCrash(kind, { ...opts, ...opts.crash! });
+            : await runCrash(kind, { ...opts, ...opts.crash! }).catch((e: unknown) => {
+                // a worker that cannot start observes nothing: no definite answer, not a crashed run (its own error is on stderr)
+                if (e instanceof WorkerNotReadyError) return e;
+                throw e;
+              });
+  if (w instanceof WorkerNotReadyError) return { test, kind, status: 'unresolved', ops: 0, keys: 0, errors: 0, violations: [], unresolved: 0, note: w.message };
   return judge(test, kind, w, opts);
 }
 

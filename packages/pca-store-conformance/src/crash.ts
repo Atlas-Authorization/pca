@@ -77,6 +77,14 @@ export function awaitRelease<T>(): Promise<T> {
   });
 }
 
+/** A worker process exited before it announced readiness (its own error is already on the parent's stderr). */
+export class WorkerNotReadyError extends Error {
+  constructor() {
+    super('a crash worker exited before it was ready');
+    this.name = 'WorkerNotReadyError';
+  }
+}
+
 export interface CrashResult extends WorkloadResult {
   kills: number;
   backendCrashes: number;
@@ -128,7 +136,7 @@ export async function runCrash(kind: OpKind, o: CrashOptions): Promise<CrashResu
   // the run's clock starts when every initial worker is ready, so a slow process start cannot consume durationMs
   const initial = Array.from({ length: o.processes ?? 3 }, () => spawn(true));
   const ready = await Promise.all(initial.map(whenReady));
-  if (ready.includes(false)) throw new Error('a crash worker exited before it was ready');
+  if (ready.includes(false)) throw new WorkerNotReadyError();
   const origin = clock();
   const deadline = origin + durationMs;
   release = { origin, deadline };
