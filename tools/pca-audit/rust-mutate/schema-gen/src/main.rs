@@ -1040,7 +1040,8 @@ mod tests {
     #[test]
     fn an_alternative_that_does_not_parse_falls_back_alone() {
         // `x as u64 > y` mutated to `<` reads as the start of a generic argument list: that one alternative is no valid Rust
-        let src = "fn f(x: u32, y: u64) -> bool { x as u64 > y }\nfn g(a: u32, b: u32) -> u32 { a + b }\n";
+        // (no `->` in f: the first `>` of the file must be the comparison)
+        let src = "fn f(x: u32, y: u64) { let _ = x as u64 > y; }\nfn g(a: u32, b: u32) -> u32 { a + b }\n";
         let muts = vec![mu(src, 1, "BinaryOperator", ">", 0, "<"), mu(src, 2, "BinaryOperator", ">", 0, "=="), mu(src, 3, "BinaryOperator", "+", 0, "-")];
         let (out, fb) = run_gen(src, &muts);
         assert_eq!(fb.keys().copied().collect::<Vec<_>>(), vec![1], "{fb:?}\n{out}");
