@@ -726,7 +726,7 @@ until queue.empty? && running.empty?
     next
   end
   if CHECK[m.id] && !%w[SURVIVED].include?(status) && !status.start_with?('RUN_ERROR')
-    mismatches << "#{m.id} #{CHECK[m.id] == :nocov ? 'reached by no unit' : 'survived its covering units'}: #{mutant_label(m)} (line #{m.line}) is #{status} in the full oracle (#{killer})"
+    mismatches << "#{m.id} #{CHECK[m.id] == :nocov ? 'reached by no unit' : 'survived its covering units'}: #{mutant_label(m)} (line #{m.line}) is #{status} in the full oracle (#{killer}); selected #{SEL[m.id] ? SEL[m.id].size : 'all'} unit(s), the killer is #{SEL[m.id]&.include?(killer) ? 'IN' : 'NOT in'} the set and #{COV && COV[:units].include?(killer) ? 'is' : 'is NOT'} a recorded unit"
   end
   $stderr.puts "killed-by-deadline #{killer}" if status == 'KILLED(deadline)'
   $stderr.puts "killed-by-crash #{killer}" if status == 'KILLED(crash)'

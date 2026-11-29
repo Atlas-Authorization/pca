@@ -11,7 +11,7 @@
 // A mutant the generator cannot hold, or whose schema text the compiler rejects, is a FALLBACK. An error on a line that holds several
 // alternatives is bisected over the next builds (schema.mjs bisectRound: the compiler names the line, not the alternative); an error on no
 // held line maps to the innermost enclosing block that holds mutants, else the whole file; the build is retried without them. A FALLBACK is decided later by
-// a real per-mutant build, never dropped. An error in a file the schema does not rewrite fails the job.
+// a real per-mutant build, never dropped. A build whose errors all lie in files the schema does not rewrite fails the job (errors there next to errors in rewritten files are a cascade).
 // meta.json: every mutant: id, key, schema or fallback + why. reach.json (after the merge): classes [target, class, seconds], the classes
 // reaching each mutant, `unattributed`: mutants reached by a process that names no class, which skip straight to the full suite.
 import fs from 'node:fs';
@@ -88,7 +88,11 @@ if (phase === 'build') for (let round = 1; ; round++) {
   if (b.status === 0 && !blame.deferredIds.size) break;
   const unmapped = errs.filter((e) => !held.has(e.file));
   for (const e of unmapped.slice(0, 10)) console.error(`  ${e.file}:${e.line}: ${e.msg}`);
-  if (unmapped.length) fail(`${unmapped.length} build error(s) outside the rewritten files (e.g. ${unmapped[0].file}:${unmapped[0].line}: ${unmapped[0].msg})`);
+  // an error in a file the schema does not rewrite is a cascade while a rewritten file also fails (a mutant that breaks a declaration, e.g. a
+  // default argument of the wrong type, makes every call of it in another file report "extra argument"); the rewritten files' errors are
+  // blamed first and the next build shows whether the cascade is gone. Only a build whose errors ALL lie outside the rewritten files fails.
+  if (unmapped.length && unmapped.length === errs.length) fail(`${unmapped.length} build error(s) outside the rewritten files (e.g. ${unmapped[0].file}:${unmapped[0].line}: ${unmapped[0].msg})`);
+  if (unmapped.length) console.error(`  ${unmapped.length} error(s) outside the rewritten files, taken as a cascade of the ${errs.length - unmapped.length} in them`);
   if (b.status !== 0 && !errs.length) { console.error(log.slice(-6000)); fail(`the schema build failed (exit ${b.status}) and no error names a source line`); }
   // errors on a line that holds alternatives are bisected; the others map to their enclosing block (else the file)
   const lineErr = new Set(errs.map((e) => `${e.file}:${e.line}`).filter((k) => built.has(k)));

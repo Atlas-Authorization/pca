@@ -8,7 +8,7 @@
 # so mutate.rb never selects for them. A unit that fails on the unmutated source gets no record (it is then always run).
 #   ruby coverage.rb <out dir>
 require 'coverage'
-Coverage.start(oneshot_lines: true) # (the executed line numbers since the last clear: no per-line counters to walk per unit) before the library is loaded: only files loaded afterwards are tracked
+Coverage.start(lines: true) # (counters, cleared between units: Coverage.result(clear: true) zeroes them, so every unit is attributed ALL the lines it executes, shared ones included) before the library is loaded: only files loaded afterwards are tracked
 require 'json'
 require 'fileutils'
 out = ARGV.fetch(0)
@@ -19,7 +19,10 @@ snap = lambda do
   Coverage.result(stop: false, clear: true).each_with_object({}) do |(path, cov), h|
     next unless path.start_with?("#{root}lib/")
 
-    h[path.delete_prefix(root)] = cov[:oneshot_lines]
+    # a file no line of which ran since the last clear is skipped at C speed (compact + sum): most files, per unit
+    next if cov[:lines].compact.sum.zero?
+
+    h[path.delete_prefix(root)] = cov[:lines].each_with_index.filter_map { |c, idx| idx + 1 if c&.positive? }
   end
 end
 
