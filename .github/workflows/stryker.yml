@@ -40,14 +40,39 @@ permissions:
   actions: read
 
 concurrency:
-  # a push supersedes an earlier push run; dispatched runs each get their own group (they run in parallel, never cancelled)
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}${{ github.event_name == 'workflow_dispatch' && format('-{0}', github.run_id) || '' }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  # Push runs are grouped by the pushed TREE: a push with the same tree as a run in flight queues behind it (never cancels it;
+  # a newer same-tree push replaces an older queued one), so a native-only rc push that leaves this repo byte-identical does not
+  # restart a multi-hour round. A push with a different tree lands in its own group and the supersede job below cancels the
+  # older runs. Dispatched runs each get their own group (they run in parallel, never cancelled).
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}${{ github.event_name == 'push' && format('-{0}', github.event.head_commit.tree_id) || '' }}${{ github.event_name == 'workflow_dispatch' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
 
 env:
   SHARDS: ${{ inputs.shards || '138' }}
 
 jobs:
+  # Cancels older in-flight / queued PUSH runs of this branch whose tree differs from this run's (a changed tree is never skipped:
+  # the old round tests the wrong source). Same-tree runs are left alone (see the concurrency group). Only strictly older run ids
+  # are cancelled, so two racing pushes cannot cancel each other: the newer one wins, and an older one that starts late sees the
+  # newer run and cancels nothing. Not a dependency of any other job; a failure here only means the old run is not cancelled.
+  supersede:
+    name: supersede older trees
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: ${{ github.event.head_commit.tree_id }}
+        run: |
+          for st in in_progress queued pending waiting; do  # pending/waiting = held by a concurrency group
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/stryker.yml/runs?branch=$GITHUB_REF_NAME&event=push&status=$st&per_page=100" \
+              --jq ".workflow_runs[] | select(.id < $GITHUB_RUN_ID and .head_commit.tree_id != \"$TREE\") | .id" |
+            while read -r id; do echo "cancelling run $id (older tree)"; gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/cancel" >/dev/null || true; done
+          done
   reuse:
     name: reuse check
     runs-on: ubuntu-latest

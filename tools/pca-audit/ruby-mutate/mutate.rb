@@ -514,6 +514,7 @@ else
     Oracle.hint = Oracle.test_names.reverse
     ok = Oracle.run
     $stderr.puts "order probe: the unmutated suite FAILED in reverse order, in #{Oracle.killer.inspect}#{Oracle.deadline_hit ? ' (deadline)' : ''}" unless ok
+  $stderr.puts "order probe: the failing unit's first error is printed above (\"  <unit>: <class>: <message>\" or its Minitest failure)" unless ok
     exit!(ok ? 0 : 1)
   rescue Exception => e # rubocop:disable Lint/RescueException
     $stderr.puts "order probe raised #{e.class}: #{e.message}"
