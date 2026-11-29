@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const tlsHook = vi.hoisted(() => ({ connect: null as null | ((...a: unknown[]) => unknown) }));
 vi.mock('node:tls', async (orig) => {
@@ -221,4 +221,178 @@ describe('a link without a socket', () => {
     m.fail(e);
     await expect(p).rejects.toBe(e);
   }, 5000);
+});
+
+/** Records every timer duration and every cleared handle; `onClear` runs once, right after the next clearTimer. */
+class RecClock extends ManualClock {
+  set: number[] = [];
+  cleared: unknown[] = [];
+  onClear: (() => void) | null = null;
+  override setTimer(fn: () => void, ms: number): unknown {
+    this.set.push(ms);
+    return super.setTimer(fn, ms);
+  }
+  override clearTimer(h: unknown): void {
+    this.cleared.push(h);
+    super.clearTimer(h);
+    const f = this.onClear;
+    this.onClear = null;
+    f?.();
+  }
+}
+/** A clock whose timers hand back no handle (`null`) and never fire. */
+class NullHandleClock extends ManualClock {
+  cleared: unknown[] = [];
+  override setTimer(): unknown {
+    return null;
+  }
+  override clearTimer(h: unknown): void {
+    this.cleared.push(h);
+  }
+}
+/** A clock that never cancels a timer, so a stale timer can still fire after its attempt is over. */
+class NoCancelClock extends ManualClock {
+  override clearTimer(): void {
+    /* never cancels */
+  }
+}
+
+describe('a dial attempt settles exactly once (scripted tls.connect)', () => {
+  afterAll(() => {
+    tlsHook.connect = null;
+  });
+  const stop = (m: Mesh): void => m.fail(new NetAbort('local', null, 1, 'stop'));
+  // The dial's 150 ms retry pause is a real setTimeout: it runs on virtual time here, and `settle` advances it until the dial returns.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const settle = async (p: Promise<void>): Promise<void> => {
+    let done = false;
+    void p.then(() => (done = true));
+    for (let i = 0; i < 20 && !done; i++) await vi.advanceTimersByTimeAsync(150);
+    expect(done).toBe(true);
+  };
+
+  it('a socket that closes or reports a timeout before the handshake is destroyed and the dial is retried', async () => {
+    for (const ev of ['close', 'timeout']) {
+      const m = mk(1, [0]);
+      const socks: FakeSock[] = [];
+      tlsHook.connect = () => {
+        const s = new FakeSock(undefined);
+        socks.push(s);
+        if (socks.length >= 2) stop(m);
+        queueMicrotask(() => s.emit(ev));
+        return s;
+      };
+      await settle(priv(m).dial(0, Number.MAX_SAFE_INTEGER));
+      expect(socks.length).toBe(2);
+      for (const s of socks) expect(s.calls).toEqual(['destroy']);
+    }
+  }, 10_000);
+
+  it('once an attempt has failed, later events of the same socket do nothing (one destroy, no late attach)', async () => {
+    const m = mk(1, [0]);
+    const socks: FakeSock[] = [];
+    tlsHook.connect = () => {
+      const s = new FakeSock(ids[0]!.fp);
+      socks.push(s);
+      if (socks.length >= 2) {
+        stop(m);
+        queueMicrotask(() => s.emit('error', new Error('stop')));
+        return s;
+      }
+      queueMicrotask(() => {
+        s.emit('error', new Error('reset'));
+        s.emit('close');
+        s.emit('timeout');
+        s.emit('secureConnect');
+      });
+      return s;
+    };
+    await settle(priv(m).dial(0, Number.MAX_SAFE_INTEGER));
+    expect(socks[0]!.calls).toEqual(['destroy']);
+    expect(socks[0]!.writes).toEqual([]);
+    expect(priv(m).links.get(0)!.socket).toBeNull();
+  }, 10_000);
+
+  it('a handshake that outlives its deadline is destroyed, and a handshake completing afterwards is ignored', async () => {
+    const clock = new ManualClock();
+    const m = mk(1, [0], { clock });
+    const sock = new FakeSock(ids[0]!.fp);
+    tlsHook.connect = () => sock;
+    const p = priv(m).dial(0, Number.MAX_SAFE_INTEGER);
+    clock.advance(10_000); // the attempt's own deadline (the default handshake timeout)
+    expect(sock.calls).toEqual(['destroy']);
+    sock.emit('secureConnect');
+    stop(m);
+    await settle(p);
+    expect(sock.calls).toEqual(['destroy']);
+    expect(priv(m).links.get(0)!.socket).toBeNull();
+  }, 10_000);
+
+  it('a deadline timer that was not cancelled does not tear down an attempt that already succeeded', async () => {
+    const clock = new NoCancelClock();
+    const m = mk(1, [0], { clock });
+    const sock = new FakeSock(ids[0]!.fp);
+    tlsHook.connect = () => {
+      queueMicrotask(() => sock.emit('secureConnect'));
+      return sock;
+    };
+    await priv(m).dial(0, Number.MAX_SAFE_INTEGER);
+    expect(sock.calls).toEqual(['noDelay:true']);
+    clock.advance(10_000);
+    expect(sock.calls).toEqual(['noDelay:true']);
+  }, 10_000);
+
+  it('a peer certificate that is not the pinned identity ends the dial at once (no retry pause)', async () => {
+    const m = mk(1, [0]);
+    const sock = new FakeSock(ids[2]!.fp);
+    tlsHook.connect = () => {
+      queueMicrotask(() => sock.emit('secureConnect'));
+      return sock;
+    };
+    let r = 'still dialing';
+    void priv(m).dial(0, Number.MAX_SAFE_INTEGER).then(() => (r = 'returned'));
+    await vi.advanceTimersByTimeAsync(0); // every microtask settles, but the 150 ms retry pause (virtual) has not elapsed
+    expect(r).toBe('returned');
+    expect(m.failed!.kind).toBe('identity');
+    expect(sock.calls).toEqual(['destroy']);
+  }, 10_000);
+
+  it('each attempt is budgeted by what is left of the connect deadline, and its timer is cleared when it ends', async () => {
+    const clock = new RecClock();
+    const m = mk(1, [0], { clock });
+    let calls = 0;
+    tlsHook.connect = () => {
+      calls++;
+      const s = new FakeSock(undefined);
+      if (calls === 1) clock.onClear = () => clock.advance(600); // 600 ms of the 1000 ms connect deadline pass during the first attempt
+      else stop(m);
+      queueMicrotask(() => s.emit('close'));
+      return s;
+    };
+    await settle(priv(m).dial(0, 1000));
+    expect(calls).toBe(2);
+    expect(clock.set).toEqual([1000, 400]);
+    expect(clock.cleared.length).toBe(2);
+  }, 10_000);
+
+  it('a timer that handed back no handle is not cleared', async () => {
+    const clock = new NullHandleClock();
+    const m = mk(1, [0], { clock });
+    let calls = 0;
+    tlsHook.connect = () => {
+      calls++;
+      const s = new FakeSock(undefined);
+      if (calls >= 2) stop(m);
+      queueMicrotask(() => s.emit('close'));
+      return s;
+    };
+    await settle(priv(m).dial(0, Number.MAX_SAFE_INTEGER));
+    expect(calls).toBe(2);
+    expect(clock.cleared).toEqual([]);
+  }, 10_000);
 });

@@ -3,12 +3,35 @@
  * the hook environment flag, so each field the launcher writes, the process wiring, the output parsing and the kill timer are
  * observable without running the MPC protocol. (Stryker: active mutant ids are forwarded to child processes in beforeEach.)
  */
+import { EventEmitter } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { launchLocal, launchOtLocal } from './launch-local';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Seams for the scripted-node tests: `spawn` is replaced only while `hook.spawn` is set (every other test spawns for real), `T` is
+// scaled only while `hook.scale` is set, and every FaultProxy built is recorded.
+const hook = vi.hoisted(() => ({ spawn: null as null | ((...a: unknown[]) => unknown), scale: null as number | null, proxies: [] as Array<{ args: unknown[]; self: { port: number } }> }));
+vi.mock('node:child_process', async (orig) => {
+  const real = (await orig()) as typeof import('node:child_process');
+  return { ...real, default: real, spawn: ((...a: unknown[]) => (hook.spawn ? hook.spawn(...a) : (real.spawn as (...x: unknown[]) => unknown)(...a))) as typeof real.spawn };
+});
+vi.mock('./launch-support', async (orig) => {
+  const real = (await orig()) as typeof import('./launch-support');
+  return { ...real, T: (ms: number): number => (hook.scale === null ? real.T(ms) : Math.ceil(ms * hook.scale)) };
+});
+vi.mock('./faults', async (orig) => {
+  const real = (await orig()) as typeof import('./faults');
+  class Recording extends real.FaultProxy {
+    constructor(...a: ConstructorParameters<typeof real.FaultProxy>) {
+      super(...a);
+      hook.proxies.push({ args: a, self: this });
+    }
+  }
+  return { ...real, FaultProxy: Recording };
+});
+import { launchLocal, launchNodes, launchOtLocal, type NodeRun } from './launch-local';
 import type { NodeConfig } from './party-main';
 import { T, until } from './test-timing';
 
@@ -327,3 +350,207 @@ function readCert(p: string): string | null {
     return null;
   }
 }
+
+/** A scripted stand-in for a child process: the test says what it prints and when it exits, so no ordering depends on elapsed time. */
+class FakeProc extends EventEmitter {
+  stdout = new EventEmitter();
+  stderr = new EventEmitter();
+  /** What the launcher wrote to stdin (null until it did). */
+  wrote: string | null = null;
+  /** Resolves with what the launcher wrote to stdin once it has. */
+  sent: Promise<string>;
+  killedWith: string[] = [];
+  private closed = false;
+  private resolveSent!: (s: string) => void;
+  stdin: EventEmitter & { end: (s: string) => void };
+  constructor() {
+    super();
+    this.sent = new Promise((r) => (this.resolveSent = r));
+    this.stdin = Object.assign(new EventEmitter(), {
+      end: (s: string): void => {
+        this.wrote = s;
+        this.resolveSent(s);
+      },
+    });
+  }
+  say(s: string): void {
+    this.stdout.emit('data', s);
+  }
+  exit(code: number | null): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.emit('close', code);
+  }
+  kill(sig: string): boolean {
+    this.killedWith.push(sig);
+    queueMicrotask(() => this.exit(null));
+    return true;
+  }
+}
+
+describe('launchNodes bookkeeping (scripted node programs, round 2)', () => {
+  const script = (name: string, body: string): string => {
+    const p = join(dir, name);
+    writeFileSync(p, body);
+    return p;
+  };
+  const CFG = `const cfg = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));\n`;
+  const one = { n: 1, vectors: [V[0]], offline: 'no-dealer' as const };
+  const two = { n: 2, vectors: [...V], offline: 'no-dealer' as const };
+
+  it('a node whose only line is the status line has no verdict (json null) and its stage is reported as exited', async () => {
+    const statusOnly = script('status-only.js', `process.stdout.write('{"listening":5}\\n');\n`);
+    const r = await launchLocal({ ...one, mainJs: statusOnly, killAfterMs: 10_000 });
+    expect(r.outputs[0]!.json).toBeNull();
+    expect(r.outputs[0]!.stage).toBe('exited');
+    expect(r.outputs[0]!.exitCode).toBe(0);
+  });
+
+  it('a node that exits without ever binding is left out of the port map the others receive', async () => {
+    const lone = script(
+      'lone.js',
+      CFG +
+        `if (cfg.id === 1) process.exit(0);
+process.stdout.write('{"listening":41000}\\n');
+let b = '';
+process.stdin.on('data', (d) => { b += d; const i = b.indexOf('\\n'); if (i >= 0) { process.stdin.pause(); process.stdout.write(JSON.stringify({ map: JSON.parse(b.slice(0, i)).ports }) + '\\n'); } });\n`,
+    );
+    const r = await launchLocal({ ...two, mainJs: lone, killAfterMs: 8000 });
+    expect(r.outputs[0]!.json).toEqual({ map: { '0': 41000 } });
+    expect(r.outputs[1]!.json).toBeNull();
+    expect(r.outputs[1]!.exitCode).toBe(0);
+  }, T(30_000));
+
+  it('the cap timer is cleared once the launch has finished', async () => {
+    const CAP = 987_651;
+    const quick = script('quick-cap.js', `process.stdout.write('{"done":true}\\n');\n`);
+    const realSet = globalThis.setTimeout;
+    const created: unknown[] = [];
+    const setSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number, ...a: unknown[]) => {
+      const h = Reflect.apply(realSet, globalThis, [fn, ms, ...a]) as ReturnType<typeof setTimeout>;
+      if (ms === CAP) created.push(h);
+      return h;
+    }) as typeof setTimeout);
+    const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
+    try {
+      const r = await launchLocal({ ...one, mainJs: quick, capMs: CAP });
+      expect(r.outputs[0]!.json).toEqual({ done: true });
+      const cleared = new Set(clearSpy.mock.calls.map((c) => c[0]));
+      expect(created.length).toBe(1);
+      expect(cleared.has(created[0] as never)).toBe(true);
+    } finally {
+      for (const h of created) clearTimeout(h as never);
+      setSpy.mockRestore();
+      clearSpy.mockRestore();
+    }
+  }, T(30_000));
+
+
+  describe('scripted children (virtual time)', () => {
+    // ---- scripted (fake) children: virtual time only
+    const spawned: FakeProc[] = [];
+    let onSpawn: (() => void) | null = null;
+    beforeEach(() => {
+      spawned.length = 0;
+      onSpawn = null;
+      hook.proxies.length = 0;
+      hook.spawn = () => {
+        const p = new FakeProc();
+        spawned.push(p);
+        onSpawn?.();
+        return p;
+      };
+    });
+    afterEach(() => {
+      hook.spawn = null;
+      hook.scale = null;
+      vi.useRealTimers();
+    });
+    const nodeRun = (id: number): NodeRun => ({ id, role: 'party', cfgPath: '-', ports: (rep) => Object.fromEntries(rep) });
+    /** Start `n` fake nodes under a virtual-time cap; the promise resolves to the cap error's message. */
+    const startCapped = (n: number, capMs: number): Promise<string> => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      return launchNodes(Array.from({ length: n }, (_, i) => nodeRun(i)), 'main.js', { capMs }).then(
+        () => 'the run finished without hitting its cap',
+        (e: Error) => e.message,
+      );
+    };
+    const hitCap = async (capMs: number): Promise<void> => void (await vi.advanceTimersByTimeAsync(capMs));
+
+    it('a node that closes its stdin before the port map is written does not crash the launcher (stdin errors are absorbed)', async () => {
+      const run = launchNodes([nodeRun(0)], 'main.js', {});
+      const [p] = spawned;
+      p!.say('{"listening":1}\n');
+      await p!.sent;
+      // an EventEmitter with no 'error' listener throws on emit, exactly as an unhandled stream error would crash the process
+      expect(() => p!.stdin.emit('error', new Error('EPIPE'))).not.toThrow();
+      p!.exit(0);
+      const outs = await run;
+      expect(outs[0]!.exitCode).toBe(0);
+    });
+
+    it('a node that printed some other JSON before ever binding is still "spawned"', async () => {
+      const msg = startCapped(1, 2500);
+      spawned[0]!.say('{"hello":1}\n');
+      await hitCap(2500);
+      const m = await msg;
+      expect(m).toMatch(/exceeded its 2500ms cap/);
+      expect(m).toMatch(/node 0 \(party\) stage=spawned\n/);
+    });
+
+    it('the cap report lists every node: its stage, events (null without a verdict), and the LAST 1500 characters of stdout and stderr', async () => {
+      const msg = startCapped(2, 4000);
+      spawned[0]!.say('{"listening":5}\n');
+      spawned[1]!.stderr.emit('data', 'e'.repeat(3000));
+      spawned[1]!.say('x'.repeat(3000));
+      await hitCap(4000);
+      const m = await msg;
+      expect(m).toMatch(/node 0 \(party\) stage=listening\n {2}events: null\n {2}stdout: "\{\\"listening\\":5\}\\n"\n {2}stderr: ""\nnode 1 \(party\) stage=spawned\n {2}events: null\n/);
+      expect(m).toContain(`stdout: ${JSON.stringify('x'.repeat(1500))}`);
+      expect(m).not.toContain('x'.repeat(1501));
+      expect(m).toContain(`stderr: ${JSON.stringify('e'.repeat(1500))}`);
+      expect(m).not.toContain('e'.repeat(1501));
+    });
+
+    it('later output from a node that already has the port map does not move its stage back; its events are shown', async () => {
+      const msg = startCapped(1, 3000);
+      const p = spawned[0]!;
+      p.say('{"listening":7}\n');
+      expect(JSON.parse(await p.sent)).toEqual({ ports: { '0': 7 } });
+      p.say('{"events":[1,2]}\n');
+      await hitCap(3000);
+      expect(await msg).toMatch(/node 0 \(party\) stage=ports-sent\n {2}events: \[1,2\]\n/);
+    });
+
+    it('a node that reported its port and then exited is not sent the map, and stays "exited"', async () => {
+      const msg = startCapped(2, 5000);
+      const [a, b] = spawned as [FakeProc, FakeProc];
+      a.say('{"listening":1}\n');
+      a.exit(0); // it reported, then left, before the other node reported
+      b.say('{"listening":2}\n'); // now every node has spoken: the map goes out
+      await b.sent;
+      expect(a.wrote).toBeNull();
+      await hitCap(5000);
+      const m = await msg;
+      expect(m).toMatch(/node 0 \(party\) stage=exited\n/);
+      expect(m).toMatch(/node 1 \(party\) stage=ports-sent\n/);
+    });
+
+    it('a wire-fault delay given in ms is scaled by the timeout knob', async () => {
+      hook.scale = 20;
+      const both = new Promise<void>((res) => (onSpawn = () => spawned.length === 2 && res()));
+      const run = launchLocal({ ...two, mainJs: 'main.js', wireFault: { dialer: 1, target: 0, fault: { kind: 'delay', dir: 'c2s', afterBytes: 0, ms: 100 } } });
+      await both;
+      const [a, b] = spawned as [FakeProc, FakeProc];
+      a.say('{"listening":41000}\n');
+      b.say('{"listening":1}\n');
+      const map = JSON.parse(await b.sent) as { ports: Record<string, number> };
+      expect(hook.proxies.length).toBe(1);
+      expect(hook.proxies[0]!.args[2]).toEqual({ kind: 'delay', dir: 'c2s', afterBytes: 0, ms: 2000 }); // 100 ms x 20
+      expect(map.ports['0']).toBe(hook.proxies[0]!.self.port); // the dialer is pointed at the proxy
+      a.exit(0);
+      b.exit(0);
+      await run;
+    });
+  });
+});

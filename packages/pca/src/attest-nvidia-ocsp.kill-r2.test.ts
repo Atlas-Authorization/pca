@@ -58,8 +58,13 @@ describe('NVIDIA OCSP: malformed BasicOCSPResponse / embedded certificates (exac
   });
 
   it('an embedded certificate that is not valid DER is refused with a fixed text', async () => {
+    // The responder certificate is the TLV at byte 422 of the fixture; its serial INTEGER is `02 10 7f 22 ..` at 435. Rewriting the first two
+    // content bytes to `00 01` keeps every tag and length (asn1js and pkijs accept the response and the signature, which covers only
+    // tbsResponseData, still verifies) but is an illegally padded INTEGER, which OpenSSL's DER parser refuses: the fixed catch text is the result.
+    expect([...real.subarray(435, 439)]).toEqual([0x02, 0x10, 0x7f, 0x22]);
     const bad = Uint8Array.from(real);
-    bad[500]! ^= 1;
+    bad[437] = 0x00;
+    bad[438] = 0x01;
     expect(await verifyNvidiaOcspResponse(bad, opts)).toEqual({ ok: false, reason: 'OCSP response rejected: embedded certificate is not valid DER' });
   });
 
