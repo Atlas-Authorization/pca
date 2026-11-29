@@ -67,3 +67,19 @@ describe('an unrepresentable clock and a non-finite KB-JWT iat never admit', () 
     expect((await verify(sd + kb, {})).ok).toBe(false);
   });
 });
+
+describe('exact refusals for the clock edge and a non-finite KB-JWT iat', () => {
+  it.each(['1e999', '-1e999'])('a KB-JWT iat of %s is refused as not finite', async (iat) => {
+    const dB = b64u(JSON.stringify(['sb', 'b', 2]));
+    const payload = { iss: 'https://iss', aud: 'rs', iat: NOW, exp: NOW + 3600, _sd_alg: 'sha-256', _sd: [sha(dB)], cnf: { jwk: HOLD.jwk } };
+    const jwt = await new SignJWT(payload).setProtectedHeader({ alg: 'EdDSA', typ: 'pca+sd-jwt' } as never).sign(ISS.privateKey);
+    const sd = [jwt, dB].join('~') + '~';
+    const body = `{"iat":${iat},"aud":"rs","sd_hash":"${sha(sd)}","nonce":"n1"}`;
+    const kb = await new CompactSign(new TextEncoder().encode(body)).setProtectedHeader({ alg: 'EdDSA', typ: 'kb+jwt' } as never).sign(HOLD.privateKey);
+    expect(await verify(sd + kb, {})).toEqual({ ok: false, reason: 'KB-JWT iat is not a finite number' });
+  });
+  it('the largest representable clock (8.64e15 ms) is not refused as unrepresentable', async () => {
+    const res = await verify(await withKb(), { now: 8.64e15 });
+    expect(res.ok === false && res.reason === 'now is not a representable time').toBe(false);
+  });
+});

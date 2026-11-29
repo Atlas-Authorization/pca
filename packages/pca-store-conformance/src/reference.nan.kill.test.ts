@@ -35,3 +35,11 @@ describe('reference adapters with a non-finite clock never re-admit a live key',
     await expect(c.consumeOnce!('k', Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY)).rejects.toThrow(RangeError);
   });
 });
+
+describe('durable adapter retain horizon', () => {
+  // a finite now with an infinite retain horizon must be refused: both bounds have to be finite
+  it('a finite now with an infinite retainUntil is refused', async () => {
+    const c = await durableFileAdapter({ dir: mkdtempSync(join(tmpdir(), 'pcasc-inf2-')) }).open();
+    await expect(c.consumeOnce!('k', Number.POSITIVE_INFINITY, 5)).rejects.toThrow(RangeError);
+  });
+});

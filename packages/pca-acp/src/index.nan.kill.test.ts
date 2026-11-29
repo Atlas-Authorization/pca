@@ -96,6 +96,10 @@ describe('an infinite proof expiry or delegated bound never admits (acp)', () =>
     const a = { maxAmount, merchants: null, categories: null, humanPresentRequired: false };
     expect(checkPaymentAuthority(a, { amount: 1, currency: 'USD', merchant: 'm' })).toEqual({ ok: false, reason: 'authorized spend cap is not a non-negative integer (fail closed)' });
   });
+  it('a spend cap of exactly 0 is valid: it refuses any amount as over the cap, not as malformed', () => {
+    const a = { maxAmount: 0, merchants: null, categories: null, humanPresentRequired: false };
+    expect(checkPaymentAuthority(a, { amount: 1, currency: 'USD', merchant: 'm' })).toEqual({ ok: false, reason: 'amount 1 exceeds the authorized spend cap 0' });
+  });
   it('an absent spend cap is unbounded', () => {
     const a = { merchants: null, categories: null, humanPresentRequired: false };
     expect(checkPaymentAuthority(a, { amount: 1, currency: 'USD', merchant: 'm' }).ok).toBe(true);

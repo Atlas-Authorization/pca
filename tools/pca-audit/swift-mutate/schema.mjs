@@ -349,6 +349,45 @@ export function blameIds(text, held, line) {
   return { ids: [...held.keys()], how: 'file' };
 }
 
+// ---- bisecting a line's alternatives (schema-build.mjs) ----
+// One line holds up to MAX_CHAIN alternatives in a single expression, and the compiler's error names the line, not the alternative (a
+// non-viable mutant such as `String - String` is an error inside the chain). Sending every alternative of an error line to the per-mutant
+// fallback sent ~90% of a group there. Instead: the not-yet-verified alternatives of an error line are halved, one half is built and the
+// other waits; a line that builds clean verifies what it held and brings the next waiting half in. A single suspect left on an error
+// line is a fallback (it is non-viable); with the time budget spent, every suspect is. Nothing is ever dropped.
+export const newBlame = () => ({ verified: new Set(), deferred: new Map(), deferredIds: new Set() });
+// built: Map(lineKey -> ids built this round); errKeys: lineKeys with a compiler error; fallback: Map(id -> why); whyOf(lineKey) -> text
+// -> the number of changes made (0: nothing moved, the build would fail the same way)
+export function bisectRound(st, built, errKeys, fallback, whyOf, spent = false) {
+  let changed = 0;
+  const toFallback = (id, why) => { if (!fallback.has(id)) { fallback.set(id, why); changed++; } st.deferredIds.delete(id); };
+  for (const [key, ids] of built) {
+    if (errKeys.has(key)) {
+      const sus = ids.filter((id) => !st.verified.has(id));
+      if (sus.length <= 1 || spent) {
+        for (const id of sus.length ? sus : ids) toFallback(id, `${whyOf(key)}${spent ? ' (bisect budget spent)' : ''}`);
+      } else {
+        const rest = sus.slice(Math.ceil(sus.length / 2));
+        if (!st.deferred.has(key)) st.deferred.set(key, []);
+        st.deferred.get(key).push(rest); for (const id of rest) st.deferredIds.add(id);
+        changed++;
+      }
+    } else {
+      for (const id of ids) st.verified.add(id);
+      const g = st.deferred.get(key)?.pop();
+      if (g) { for (const id of g) st.deferredIds.delete(id); changed++; }
+    }
+  }
+  for (const [key, gs] of st.deferred) { // a line none of whose alternatives was built this round (the generator held none): bring everything back
+    if (built.has(key)) continue;
+    for (const g of gs) for (const id of g) st.deferredIds.delete(id);
+    gs.length = 0; changed++;
+  }
+  for (const [key, gs] of [...st.deferred]) if (!gs.length) st.deferred.delete(key);
+  if (spent) { for (const gs of st.deferred.values()) for (const g of gs) for (const id of g) toFallback(id, 'schema build (bisect budget spent)'); st.deferred.clear(); }
+  return changed;
+}
+
 // The switch, one copy per module that holds mutants (each module sees only its own internal declarations). PCA_MUTANT is read once.
 // With PCA_SCHEMA_TRACE=<file> every switch evaluated appends its id to that file the first time this process reaches it.
 export function switchSource(maxId) {
@@ -456,6 +495,29 @@ function selfTest() {
   ok(blameIds(src, held, 2).ids.join() === '1', 'blame the line');
   ok(blameIds(src, held, 6).ids.join() === '2' && blameIds(src, held, 6).how.startsWith('block'), 'blame the enclosing block');
   ok(blameIds(src, new Map([[1, 2]]), 6).how === 'file', 'blame the file');
+  // bisect: 12 lines of 8 alternatives, 5 non-viable ones; the fake compiler errors a line while one of its built alternatives is non-viable
+  {
+    const bad = new Set([3, 17, 18, 55, 90]), lines = new Map(), fb = new Map(), st = newBlame();
+    for (let k = 0; k < 12; k++) lines.set(`f:${k + 1}`, Array.from({ length: 8 }, (_, i) => k * 8 + i + 1));
+    let rounds = 0;
+    for (;; rounds++) {
+      if (rounds > 12) break;
+      const built = new Map([...lines].map(([k, ids]) => [k, ids.filter((id) => !fb.has(id) && !st.deferredIds.has(id))]).filter(([, ids]) => ids.length));
+      const errs = new Set([...built].filter(([, ids]) => ids.some((id) => bad.has(id))).map(([k]) => k));
+      const ch = bisectRound(st, built, errs, fb, (k) => 'err ' + k);
+      if (!errs.size && !st.deferredIds.size) break;
+      if (!ch) { ok(false, 'bisect made no progress'); break; }
+    }
+    ok([...fb.keys()].sort((a, b) => a - b).join() === '3,17,18,55,90', 'bisect finds exactly the non-viable alternatives: ' + [...fb.keys()]);
+    ok(rounds <= 9, 'bisect rounds: ' + rounds);
+    ok(st.deferredIds.size === 0 && st.deferred.size === 0, 'bisect leaves nothing waiting');
+    // the budget spent: every suspect of an error line falls back, the waiting ones too, none is dropped
+    const fb2 = new Map(), st2 = newBlame(), built2 = new Map([['f:1', [1, 2, 3, 4]]]);
+    bisectRound(st2, built2, new Set(['f:1']), fb2, () => 'e');
+    ok(st2.deferredIds.size === 2 && fb2.size === 0, 'bisect defers half');
+    bisectRound(st2, built2, new Set(['f:1']), fb2, () => 'e', true);
+    ok([...fb2.keys()].sort().join() === '1,2,3,4', 'budget spent: all four fall back: ' + [...fb2.keys()]);
+  }
   // the switch source names the largest id
   ok(switchSource(41).includes('capacity: 42') && switchSource(41).includes('id > 41'), 'switch source');
   const bad = t.filter(([c]) => !c);

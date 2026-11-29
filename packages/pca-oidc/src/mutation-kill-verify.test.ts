@@ -320,3 +320,37 @@ describe('claim checks and projection', () => {
     expect(e.cnf).toStrictEqual({});
   });
 });
+
+describe('clockToleranceSec and maxTokenAgeSec config bounds', () => {
+  const NOW = 1_800_000_000;
+  const at = () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW * 1000);
+  };
+  it('a negative finite clockToleranceSec is a config error with the exact message', async () => {
+    at();
+    const t = await mk({ iat: NOW, exp: NOW + 100 });
+    await expectErr(verifyIdToken(t, { ...opts(), clockToleranceSec: -1 }), 'config', 'verifyIdToken: clockToleranceSec must be a finite number >= 0');
+    await expectErr(verifyIdToken(t, { ...opts(), clockToleranceSec: Number.NaN }), 'config', 'verifyIdToken: clockToleranceSec must be a finite number >= 0');
+  });
+  it('a negative maxTokenAgeSec is a config error with the exact message', async () => {
+    at();
+    const t = await mk({ iat: NOW, exp: NOW + 100 });
+    await expectErr(verifyIdToken(t, { ...opts(), maxTokenAgeSec: -1 }), 'config', 'verifyIdToken: maxTokenAgeSec must be a number >= 0');
+    await expectErr(verifyIdToken(t, { ...opts(), maxTokenAgeSec: Number.NaN }), 'config', 'verifyIdToken: maxTokenAgeSec must be a number >= 0');
+  });
+  it('maxTokenAgeSec of 0 is a valid setting, not a config error', async () => {
+    at();
+    const t = await mk({ iat: NOW, exp: NOW + 100 });
+    const code = await verifyIdToken(t, { ...opts(), maxTokenAgeSec: 0 }).then(
+      () => 'ok',
+      (e: OidcVerificationError) => e.code,
+    );
+    expect(code).not.toBe('config');
+  });
+  it('a clockToleranceSec of 0 is a valid setting', async () => {
+    at();
+    const t = await mk({ iat: NOW, exp: NOW + 100 });
+    await expect(verifyIdToken(t, { ...opts(), clockToleranceSec: 0 })).resolves.toBeDefined();
+  });
+});

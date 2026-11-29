@@ -144,3 +144,15 @@ describe('checkClock with a reading that is not finite', () => {
     expect(r.status).toBe('fail');
   });
 });
+
+describe('checkClock with a skew whose uncertainty interval overflows', () => {
+  it('fails (never warns) when only one end of the interval is representable', async () => {
+    // dep reading: offset +0.895e308, uncertainty 0.895e308; reference reading: offset -0.895e308, uncertainty 0.895e308.
+    // skew = 1.79e308 and lower = 0 are finite, upper overflows to Infinity: the interval cannot be established, so the check fails.
+    const r = await checkClock(
+      { url: 'https://dep.example' },
+      { fetch: fetcher({ 'https://dep.example': utc(T), [new URL(DEFAULT_REFERENCE_URL).origin]: utc(T) }), now: seq(-1.79e308, 0, 0, 1.79e308) },
+    );
+    expect(r.status).toBe('fail');
+  });
+});

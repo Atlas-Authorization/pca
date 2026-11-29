@@ -3,22 +3,23 @@
 // (schema.mjs), builds the package and its tests ONCE, then runs every test class of the oracle targets in a process of its own with no
 // mutant active (the baseline: every class must pass) while each process records which switches it reaches.
 //   node schema-build.mjs --list=<group list: mutate.mjs schema-plan --group --list> --group=<g> --tree=<w0>/sdks/swift-pca
-//                         --pkg=<pristine sdks/swift-pca> --adv=<adv.json> --out=<dir> [--trace-workers=4] [--rounds=6]
-// A mutant the generator cannot hold, or whose schema text the compiler rejects (errors map back to the mutant's line, else to the
-// innermost enclosing block that holds mutants, else the whole file; the build is retried without them), is a FALLBACK: decided later by
+//                         --pkg=<pristine sdks/swift-pca> --adv=<adv.json> --out=<dir> [--trace-workers=4] [--rounds=14] [--budget-s=1200]
+// A mutant the generator cannot hold, or whose schema text the compiler rejects, is a FALLBACK. An error on a line that holds several
+// alternatives is bisected over the next builds (schema.mjs bisectRound: the compiler names the line, not the alternative); an error on no
+// held line maps to the innermost enclosing block that holds mutants, else the whole file; the build is retried without them. A FALLBACK is decided later by
 // a real per-mutant build, never dropped. An error in a file the schema does not rewrite fails the job.
 // Writes <out>/meta.json (every mutant: id, key, schema or fallback + why), <out>/reach.json (classes [target, class, seconds], the classes
 // reaching each mutant, `unattributed`: mutants reached by a process that names no class, which skip straight to the full suite).
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { schemaFile, switchSource, blameIds } from './schema.mjs';
+import { schemaFile, switchSource, blameIds, newBlame, bisectRound } from './schema.mjs';
 
 const opt = (n, d) => process.argv.slice(2).find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3) ?? d;
 const fail = (m) => { console.error(`::error::${m}`); process.exit(1); };
 const list = JSON.parse(fs.readFileSync(opt('list'), 'utf8')), g = Number(opt('group'));
 const tree = path.resolve(opt('tree')), pkg = path.resolve(opt('pkg')), out = path.resolve(opt('out')), adv = path.resolve(opt('adv'));
-const TW = Number(opt('trace-workers', '4')), ROUNDS = Number(opt('rounds', '6'));
+const TW = Number(opt('trace-workers', '4')), ROUNDS = Number(opt('rounds', '14')), BUDGET_MS = Number(opt('budget-s', '1200')) * 1000;
 const t0 = Date.now(), el = () => `${Math.round((Date.now() - t0) / 1000)} s`;
 fs.mkdirSync(out, { recursive: true });
 const targetOfFile = (file) => file.includes('/AtlasPCASQLite/') ? 'AtlasPCASQLiteTests' : file.includes('/AtlasPCAStepUp/') ? 'AtlasPCAStepUpTests' : 'AtlasPCAVerifyTests';
@@ -34,6 +35,7 @@ for (const top of ['Sources', 'Tests']) for (const f of fs.readdirSync(path.join
 const files = [...new Set(list.map((m) => m.file))];
 const maxId = list.reduce((a, m) => Math.max(a, m.id), 0);
 const fallback = new Map(); // id -> why
+const blame = newBlame(); // alternatives verified / waiting while an error line is bisected
 let held = new Map(); // file -> Map(id -> line)
 const SWITCH = '_PcaMutSchema.swift';
 const modOf = (f) => f.split('/').slice(0, 2).join('/');
@@ -42,7 +44,7 @@ function write() {
   const mods = new Set();
   for (const f of files) {
     const src = fs.readFileSync(path.join(pkg, f), 'utf8');
-    const r = schemaFile(src, list.filter((m) => m.file === f && !fallback.has(m.id)));
+    const r = schemaFile(src, list.filter((m) => m.file === f && !fallback.has(m.id) && !blame.deferredIds.has(m.id)));
     for (const [id, why] of r.fallback) fallback.set(id, why);
     held.set(f, r.held);
     if (r.held.size) mods.add(modOf(f));
@@ -54,8 +56,11 @@ function write() {
   }
 }
 const flags = process.env.SWIFT_TEST_FLAGS ? process.env.SWIFT_TEST_FLAGS.split(/\s+/) : [];
+const hardMax = ROUNDS + 3;
 for (let round = 1; ; round++) {
-  if (round > ROUNDS) fail(`the schema build still fails after ${ROUNDS} rounds`);
+  if (round > hardMax) fail(`the schema build still fails after ${hardMax} rounds`);
+  // out of rounds or time: stop bisecting, every suspect of an error line goes to the per-mutant fallback (never dropped)
+  const spent = round >= ROUNDS || Date.now() - t0 > BUDGET_MS;
   write();
   const b = spawnSync('nice', ['-n', '19', 'swift', 'build', '--build-tests', ...flags, '--scratch-path', path.join(tree, '.b'), '-Xswiftc', '-continue-building-after-errors'],
     { cwd: tree, encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -63,21 +68,34 @@ for (let round = 1; ; round++) {
   fs.writeFileSync(path.join(out, `build-${round}.log`), log);
   const errs = [...log.matchAll(/^(\/[^:\n]+\.swift):(\d+):\d+: error: (.*)$/gm)].map((x) => ({ file: path.relative(tree, x[1]), line: +x[2], msg: x[3] }));
   const nHeld = [...held.values()].reduce((a, h) => a + h.size, 0);
-  console.error(`round ${round}: build ${b.status === 0 ? 'ok' : `failed (${errs.length} error line(s))`} at ${el()}; ${nHeld} held, ${fallback.size} fallback`);
-  if (b.status === 0) break;
+  console.error(`round ${round}: build ${b.status === 0 ? 'ok' : `failed (${errs.length} error line(s))`} at ${el()}; ${nHeld} held, ${fallback.size} fallback, ${blame.deferredIds.size} waiting${spent ? ', bisect budget spent' : ''}`);
+  // what the compiler says, by message shape (the log itself is never kept)
+  const shapes = {}; for (const e of errs) { const k = e.msg.replace(/'[^']*'/g, "'_'").slice(0, 110); shapes[k] = (shapes[k] ?? 0) + 1; }
+  for (const [k, n] of Object.entries(shapes).sort((x, y) => y[1] - x[1]).slice(0, 8)) console.error(`  ${n} x ${k}`);
+  // the held alternatives of every line, and the first error message of every error line
+  const built = new Map(), msgOf = new Map();
+  for (const [f, h] of held) for (const [id, line] of h) { const k = `${f}:${line}`; if (!built.has(k)) built.set(k, []); built.get(k).push(id); }
+  for (const e of errs) if (!msgOf.has(`${e.file}:${e.line}`)) msgOf.set(`${e.file}:${e.line}`, e.msg);
+  if (b.status === 0 && !blame.deferredIds.size) break;
   const unmapped = errs.filter((e) => !held.has(e.file));
   for (const e of unmapped.slice(0, 10)) console.error(`  ${e.file}:${e.line}: ${e.msg}`);
   if (unmapped.length) fail(`${unmapped.length} build error(s) outside the rewritten files (e.g. ${unmapped[0].file}:${unmapped[0].line}: ${unmapped[0].msg})`);
-  if (!errs.length) { console.error(log.slice(-6000)); fail(`the schema build failed (exit ${b.status}) and no error names a source line`); }
-  let moved = 0;
+  if (b.status !== 0 && !errs.length) { console.error(log.slice(-6000)); fail(`the schema build failed (exit ${b.status}) and no error names a source line`); }
+  // errors on a line that holds alternatives are bisected; the others map to their enclosing block (else the file)
+  const lineErr = new Set(errs.map((e) => `${e.file}:${e.line}`).filter((k) => built.has(k)));
+  let moved = bisectRound(blame, built, lineErr, fallback, (k) => `schema build (line): ${(msgOf.get(k) ?? '').slice(0, 80)}`, spent);
+  const coarse = {};
   for (const e of errs) {
+    if (built.has(`${e.file}:${e.line}`)) continue;
     const h = held.get(e.file);
     if (!h.size) continue;
     const { ids, how } = blameIds(fs.readFileSync(path.join(pkg, e.file), 'utf8'), h, e.line);
-    for (const id of ids) if (!fallback.has(id)) { fallback.set(id, `schema build (${how}): ${e.msg.slice(0, 80)}`); h.delete(id); moved++; }
+    for (const id of ids) if (!fallback.has(id)) { fallback.set(id, `schema build (${how}): ${e.msg.slice(0, 80)}`); h.delete(id); blame.deferredIds.delete(id); moved++; coarse[how.split(' ')[0]] = (coarse[how.split(' ')[0]] ?? 0) + 1; }
   }
+  console.error(`  line errors: ${lineErr.size} line(s) bisected or settled; errors on no held line moved ${JSON.stringify(coarse)} mutant(s) by scope`);
   if (!moved) fail('the schema build failed and its errors blame no held mutant');
 }
+// a waiting alternative is never left unbuilt: the loop above ends only when none waits
 const schemaIds = new Set(list.filter((m) => !fallback.has(m.id)).map((m) => m.id));
 
 // ---- trace: every class of the oracle targets, one process each, no mutant active ----
@@ -94,6 +112,15 @@ for (let k = 1; k < TW; k++) {
   if (spawnSync('cp', ['-al', wroot, c]).status !== 0) fail('copying the tree for the trace failed');
   copies.push(path.join(c, path.relative(wroot, tree)));
 }
+// cp -al shares every inode, and the build system's database (.b/build.db) is locked by inode: four test processes on four hard-linked
+// copies fought over one lock ("database is locked", then "no tests found"). Each copy gets files of its own for the small mutable state.
+const STATE = /\.(db|db-wal|db-shm|sqlite|yaml|json|txt)$/;
+const own = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+  const p = path.join(d, e.name);
+  if (e.isDirectory()) { if (!/\.(build|swiftmodule|dSYM)$|^(ModuleCache|index|checkouts)$/.test(e.name)) own(p); }
+  else if (e.isFile() && STATE.test(e.name)) { fs.copyFileSync(p, `${p}.own`); fs.renameSync(`${p}.own`, p); }
+} };
+for (const c of copies.slice(1)) own(path.join(c, '.b'));
 for (const c of copies) fs.rmSync(path.join(c, '.b', '.lock'), { force: true });
 const traceDir = path.join(out, 'trace'); fs.mkdirSync(traceDir, { recursive: true });
 const env = { ...process.env, PCA_CONFORMANCE_ADV: adv };

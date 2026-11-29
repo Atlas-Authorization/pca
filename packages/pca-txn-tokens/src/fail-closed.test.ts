@@ -211,3 +211,12 @@ describe('RFC 8693 chains', () => {
     }
   });
 });
+
+describe('clockToleranceSec bounds', () => {
+  it('a negative tolerance is refused with the exact message', async () => {
+    expect(await verify(await forge(d11()), { now: new Date(NOW * 1000), clockToleranceSec: -1 })).toEqual(fail('fromTransactionToken: clockToleranceSec must be a finite number >= 0'));
+  });
+  it('a tolerance of exactly 0 is accepted', async () => {
+    expect(await verify(await forge(d11()), { now: new Date(NOW * 1000), clockToleranceSec: 0 })).toEqual({ ok: true });
+  });
+});
