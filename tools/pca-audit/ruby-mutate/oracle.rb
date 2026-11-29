@@ -336,13 +336,16 @@ module Oracle
   def verdict(name)
     return nil if timed(name) { yield }
 
+    warn "  #{name}: returned false" if $mn_verbose # an unmutated run (baseline / order probe) must say why a test failed
     :fail
   rescue Deadline
     Oracle.instance_variable_set(:@deadline_hit, true)
     :deadline
-  rescue StandardError
+  rescue StandardError => e
+    warn "  #{name}: #{e.class}: #{e.message.to_s[0, 800]}\n    #{Array(e.backtrace).first(8).join("\n    ")}" if $mn_verbose
     :fail
-  rescue SystemStackError, NoMemoryError
+  rescue SystemStackError, NoMemoryError => e
+    warn "  #{name}: #{e.class}: #{e.message.to_s[0, 300]}" if $mn_verbose
     :stack
   end
 

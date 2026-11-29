@@ -1234,3 +1234,19 @@ describe('effectTimeoutMs must be a non-negative number', () => {
     expect(() => kit({ effectTimeoutMs })).toThrow(/effectTimeoutMs/);
   });
 });
+
+describe('effectTimeoutMs boundary and error code', () => {
+  it('0 is a valid timeout', () => {
+    expect(() => kit({ effectTimeoutMs: 0 })).not.toThrow();
+  });
+  it('a negative timeout is a config error with the exact message', () => {
+    let err: unknown;
+    try {
+      kit({ effectTimeoutMs: -1 });
+    } catch (e) {
+      err = e;
+    }
+    expect((err as UndoError).code).toBe('config');
+    expect((err as UndoError).message).toBe(ERR('config', 'undo coordinator: effectTimeoutMs must be a non-negative number'));
+  });
+});

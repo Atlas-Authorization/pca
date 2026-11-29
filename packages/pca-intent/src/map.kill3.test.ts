@@ -449,3 +449,23 @@ describe('verifyIntentMap', () => {
     expect(verifyIntentMap(m)).toEqual({ ok: false, problems: ['replay failed: pca-intent: eta must be in [0, 0.5)'] });
   });
 });
+
+describe('verifyIntentMap: a claim of the wrong type is refused even when its text equals the replayed number', () => {
+  const build = (): IntentMap => {
+    const l = createLearner(omega1());
+    l.observe(at('x.a', 7), 1);
+    l.observe(at('x.a', 2), 0);
+    return emitIntentMap(l, 'ref-1');
+  };
+  it('a cell probability written as a numeric string', () => {
+    const m = build();
+    (m.cells[0] as unknown as Record<string, unknown>).p_ppm = String(m.cells[0]!.p_ppm);
+    expect(verifyIntentMap(m)).toEqual({ ok: false, problems: ['cell 0 differs'] });
+  });
+  it('a metric written as a numeric string', () => {
+    const m = build();
+    const real = m.metrics.questions;
+    (m.metrics as unknown as Record<string, unknown>).questions = String(real);
+    expect(verifyIntentMap(m)).toEqual({ ok: false, problems: [`metric questions differs (${real} claimed, ${real} replayed)`] });
+  });
+});

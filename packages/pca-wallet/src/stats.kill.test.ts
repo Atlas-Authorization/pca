@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { betaInc, betaQuantile, binEnt, lnGamma } from './index';
+import { betaInc, betaQuantile, betaUpperExact, binEnt, lnGamma } from './index';
 
 describe('lnGamma', () => {
   it('uses the reflection formula below one half (exact to the last digits)', () => {
@@ -70,5 +70,20 @@ describe('binEnt', () => {
     expect(binEnt(0.25)).toBeCloseTo(0.8112781244591328, 14);
     expect(binEnt(0.75)).toBeCloseTo(0.8112781244591328, 14);
     expect(binEnt(0.1)).toBeCloseTo(0.4689955935892812, 14);
+  });
+});
+
+describe('betaUpperExact: only positive integer shape parameters are accepted', () => {
+  const msg = 'betaUpperExact: a and b must be positive integers';
+  it('refuses every other shape with a RangeError and the exact message', () => {
+    for (const [a, b] of [[0, 3], [1.5, 3], [-1, 3], [3, 0], [3, 1.5], [3, -1], [Number.NaN, 3], [3, Number.NaN]] as const) {
+      expect(() => betaUpperExact(0.1, a, b), `${a},${b}`).toThrow(RangeError);
+      expect(() => betaUpperExact(0.1, a, b), `${a},${b}`).toThrow(msg);
+    }
+  });
+  it('accepts the smallest valid shape (1, 1) and (1, b), (a, 1)', () => {
+    expect(() => betaUpperExact(0.1, 1, 1)).not.toThrow();
+    expect(() => betaUpperExact(0.1, 3, 1)).not.toThrow();
+    expect(() => betaUpperExact(0.1, 1, 3)).not.toThrow();
   });
 });

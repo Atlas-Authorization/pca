@@ -1334,3 +1334,34 @@ describe('boxesToPredicates', () => {
     }
   });
 });
+
+describe('learner: the Occam prior is computed with the exact arithmetic', () => {
+  it('weight is proportional to decay^(complexity - 1), bit for bit (a uniform extra factor decay^2 would only change the rounding)', () => {
+    const nm = 0.2;
+    const decays = [...Array.from({ length: 10 }, (_, i) => 0.1 * i + 0.05), 0.7, 0.9, 0.6, 0.45, 0.3, 0.15, 0.85, 0.95];
+    for (const decay of decays) {
+      const spec: HypothesisClassSpec = { kind: 'union', k: 2, decay };
+      const { sets, complexity } = hypothesisCellSets(V3, spec);
+      const raw = complexity.map((cx) => {
+        let r = 1;
+        for (let i = 1; i < cx; i++) r *= decay;
+        return r;
+      });
+      let z = 0;
+      for (const r of raw) z += r;
+      const w = [nm, ...raw.map((r) => ((1 - nm) * r) / z)];
+      let s = 0;
+      for (const x of w) s += x;
+      const wn = w.map((x) => x / s);
+      const want = range(3).map((c) => {
+        let p = 0;
+        sets.forEach((set, i) => {
+          if (set[c]) p += wn[i + 1]!;
+        });
+        return Math.min(1, Math.max(0, p));
+      });
+      const got = new IntentLearner(omegaOf(V3), { hypothesisClass: spec }).cells().map((c) => c.p);
+      expect(got, String(decay)).toEqual(want);
+    }
+  });
+});

@@ -37,3 +37,21 @@ describe('a non-finite clock or timeout never makes a stream look healthy', () =
     expect(new StreamHealth(cfg(), { maxPending: Number.NaN }).requestVerification(100)).toBeNull();
   });
 });
+
+describe('a refused non-finite clock leaves the stream state untouched', () => {
+  it('requestVerification with an infinite clock does not expire the outstanding request', () => {
+    const h = new StreamHealth(cfg({ min_verification_interval: 0 }));
+    const s = h.requestVerification(100) as string;
+    expect(h.requestVerification(Number.POSITIVE_INFINITY)).toBeNull();
+    expect(h.report(101).pending_verifications).toBe(1);
+    expect(h.report(101).consecutive_verification_failures).toBe(0);
+    expect(h.ackVerification(s, 101)).toBe(true);
+  });
+  it('each ack with a non-finite clock is counted as rejected', () => {
+    const h = new StreamHealth(cfg());
+    expect(h.ackVerification('x', Number.NaN)).toBe(false);
+    expect(h.report(100).rejected_verifications).toBe(1);
+    expect(h.ackVerification('x', Number.POSITIVE_INFINITY)).toBe(false);
+    expect(h.report(100).rejected_verifications).toBe(2);
+  });
+});

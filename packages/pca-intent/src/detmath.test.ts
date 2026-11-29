@@ -51,3 +51,26 @@ describe('detLog2, detExp and detPowInt', () => {
     expect(detPowInt(7, 0)).toBe(1);
   });
 });
+
+describe('detLog2 and detExp: boundaries, tiny arguments and the exact rounding rule', () => {
+  it('log2 of a large power of two is exact (the subnormal rescale must not apply to it)', () => {
+    expect(detLog2(2 ** 1000)).toBe(1000);
+    expect(detLog2(2 ** 970)).toBe(970);
+  });
+  it('exp of an infinite or huge argument is +Infinity, never NaN', () => {
+    expect(detExp(Number.POSITIVE_INFINITY)).toBe(Number.POSITIVE_INFINITY);
+    expect(detExp(Number.MAX_VALUE)).toBe(Number.POSITIVE_INFINITY);
+    expect(detExp(1e5)).toBe(Number.POSITIVE_INFINITY);
+  });
+  it('exp at the last argument that still gives a finite double', () => {
+    expect(detExp(709.782712893384)).toBe(1.7976931348622732e308);
+  });
+  it('exp of a tiny argument is 1 plus that argument, rounded once to nearest-even (X = trunc(x * 2^96) is an exact shift)', () => {
+    expect(detExp(1e-20)).toBe(1);
+    expect(detExp(2 ** -50)).toBe(1 + 2 ** -50);
+    // exact ties of the 96-bit sum: the integer term series has no remainder, so Number() resolves them to even
+    expect(detExp(2 ** -53)).toBe(1);
+    expect(detExp(3 * 2 ** -53)).toBe(1 + 2 ** -51);
+    expect(detExp(7 * 2 ** -53)).toBe(1 + 2 ** -50);
+  });
+});
