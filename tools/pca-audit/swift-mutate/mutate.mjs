@@ -49,6 +49,8 @@ function treeHash() {
   // the VDF replay's case selection (ATLAS_VDF_*) decides which cases the oracle runs, so an oracle of one selection never vouches for another
   h.update(`${process.env.SWIFT_TEST_FLAGS ?? ''}\0${process.env.SWIFTMUT_FILTER ?? ''}\0${process.env.SWIFTMUT_APPLE ?? ''}\0${process.platform}`);
   h.update(['ATLAS_VDF_FULL', 'ATLAS_VDF_SHARD', 'ATLAS_VDF_SOLO'].map((k) => `${k}=${process.env[k] ?? ''}`).join('\0'));
+  // the package switches (ATLAS_PCA_MPC, ATLAS_PCA_LWEOT, ...) decide which targets the manifest builds: a build made under another switch set is no restore for this one
+  h.update(Object.keys(process.env).filter((k) => /^ATLAS_PCA_/.test(k)).sort().map((k) => `${k}=${process.env[k]}`).join('\0'));
   return h.digest('hex');
 }
 // Static cost of ONE mutant of `file`, in units of "one run of the test classes named after the file". Every mutant pays that fail-fast run (plus the
@@ -57,8 +59,20 @@ function treeHash() {
 // is the only oracle). The constants are a model, not a measurement: they only have to rank files so hot regions get smaller slices.
 const COST = { build: 1, pNamed: 0.12, pUnnamed: 0.4, rCap: 120, minBytes: 20000 };
 const costMemo = new Map(), suiteBytes = new Map();
+// The opt-in modules are judged by their own test target, not the verifier's, so the model below does not apply to them: their files cost 1 per
+// mutant unless MOD_COST says otherwise. MOD_COST is MEASURED (run 46326396995, slice durations by the file a slice covers, the share of slices
+// that hit the 60-minute limit), x1.3 for headroom; the MPC / mesh / offline / protocol code runs 2-3x slower per mutant than the rest.
+const MOD_RE = /(^|\/)Sources\/(AtlasPCA(VDF|Pairing|Fhe|LweOt|Mpc|MpcNet|FnDsa|Wasm|Ada|OpenSSL|Less)|pca-mpc-party)\//;
+const MOD_COST = {
+  'AtlasPCAMpc/Mpc.swift': 1, 'AtlasPCAMpc/MpcSpdz.swift': 1, 'AtlasPCAMpc/MpcOt.swift': 1, 'AtlasPCAMpc/MpcMascot.swift': 1,
+  'AtlasPCAMpc/MpcLibcrypto.swift': 1, 'AtlasPCAMpc/MpcNetOt.swift': 1, 'AtlasPCAMpc/MpcKemOtRounds.swift': 0.75, 'AtlasPCAMpc/MpcOtx.swift': 0.75,
+  'AtlasPCAMpc/MpcEc.swift': 0.67, 'AtlasPCAMpc/MpcNet.swift': 0.67, 'AtlasPCAMpc/MpcKemOt.swift': 0.67, 'AtlasPCAMpc/MpcSurface.swift': 0.67,
+  'AtlasPCAMpcNet/NetMesh.swift': 2, 'AtlasPCAMpcNet/NetOffline.swift': 2, 'AtlasPCAMpcNet/NetProtocol.swift': 1.5,
+  'AtlasPCAVDF/Montgomery.swift': 2,
+};
 function staticCost(file) {
   if (costMemo.has(file)) return costMemo.get(file);
+  if (MOD_RE.test(file)) { const c = MOD_COST[file.replace(/^.*Sources\//, '')] ?? 1; costMemo.set(file, c); return c; }
   const t = targetOfFile(file), dir = path.join(pkg, 'Tests', t);
   if (!suiteBytes.has(t)) {
     const fl = []; let total = 0;
@@ -807,6 +821,8 @@ if (cmd === 'run') {
       if (st.attempts) { pending.push({ ...m.item, att: 2 }, { ...m.item, att: 3 }); continue; }
       if (m.item?.att) { results.push(rec(m, st.status, { ended: st.ended !== false, ...(st.evidence ? { evidence: st.evidence } : st.trap ? { trap: st.trap } : st.killer ? { killer: st.killer } : {}) })); continue; }
       results.push(rec(m, st.status, st.evidence ? { evidence: st.evidence } : st.trap ? { trap: st.trap } : st.killer ? { killer: st.killer } : {}));
+      // progress heartbeat: one line per judged mutant, so a job cancelled at the limit still shows how far it got and what each mutant cost
+      console.error(`progress: ${results.length} judged, ${queue.length} queued, ${m.file.split('/').pop()}:${m.line} ${st.status} at ${((Date.now() - t0) / 60000).toFixed(1)} min`);
       if (results.length % 5 === 0) save();
     }
   };

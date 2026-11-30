@@ -81,6 +81,8 @@ if (phase === 'build') for (let round = 1; ; round++) {
   // what the compiler says, by message shape (the log itself is never kept)
   const shapes = {}; for (const e of errs) { const k = e.msg.replace(/'[^']*'/g, "'_'").slice(0, 110); shapes[k] = (shapes[k] ?? 0) + 1; }
   for (const [k, n] of Object.entries(shapes).sort((x, y) => y[1] - x[1]).slice(0, 8)) console.error(`  ${n} x ${k}`);
+  // the first errors in full (file:line: message), so a build that dies still names what broke; the full log is not kept
+  for (const e of errs.slice(0, 6)) console.error(`  first errors: ${e.file}:${e.line}: ${e.msg.slice(0, 160)}`);
   // the held alternatives of every line, and the first error message of every error line
   const built = new Map(), msgOf = new Map();
   for (const [f, h] of held) for (const [id, line] of h) { const k = `${f}:${line}`; if (!built.has(k)) built.set(k, []); built.get(k).push(id); }
@@ -101,7 +103,7 @@ if (phase === 'build') for (let round = 1; ; round++) {
   for (const e of errs) {
     if (built.has(`${e.file}:${e.line}`)) continue;
     const h = held.get(e.file);
-    if (!h.size) continue;
+    if (!h?.size) continue; // an error in a file the schema does not rewrite holds no mutants (the cascade counted above)
     const { ids, how } = blameIds(fs.readFileSync(path.join(pkg, e.file), 'utf8'), h, e.line);
     for (const id of ids) if (!fallback.has(id)) { fallback.set(id, `schema build (${how}): ${e.msg.slice(0, 80)}`); h.delete(id); blame.deferredIds.delete(id); moved++; coarse[how.split(' ')[0]] = (coarse[how.split(' ')[0]] ?? 0) + 1; }
   }

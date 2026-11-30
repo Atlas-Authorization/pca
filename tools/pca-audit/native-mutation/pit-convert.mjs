@@ -18,7 +18,9 @@ const unesc = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quo
 const srcRoot = crate === 'kotlin-pca' ? 'src/main/kotlin' : 'src';
 // Kotlin also ships framework modules and guard-common (a flat directory compiled into both of them)
 const dirOf = (pkg, file) => {
-  if (crate === 'kotlin-pca' && pkg === 'net/atlasauth/pca/guard') return 'guard-common';
+  // guard-common/ is a flat source dir shared by the adapters (packages guard and fetch): a file there declaring this package wins
+  if (crate === 'kotlin-pca' && fs.existsSync(path.join(root, 'sdks', crate, 'guard-common', file)) &&
+      new RegExp(`^package ${pkg.replace(/\//g, '\\.')}\\s*$`, 'm').test(fs.readFileSync(path.join(root, 'sdks', crate, 'guard-common', file), 'utf8'))) return 'guard-common';
   if (crate === 'kotlin-pca') for (const m of ['ktor', 'spring']) if (pkg === `net/atlasauth/pca/${m}`) return `pca-${m}/${srcRoot}/${pkg}`;
   // Java opt-in adapters (adapters/<name>/src/main/java) keep their own packages; the core wins when it has the package too
   if (crate === 'java-pca' && !fs.existsSync(path.join(root, 'sdks', crate, srcRoot, pkg, file))) {

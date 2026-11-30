@@ -856,7 +856,12 @@ fn open_trace() -> Option<Mutex<std::fs::File>> {{
     let dir = std::env::var_os("PCA_SCHEMA_TRACE")?;
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(std::path::Path::new(&dir).join(std::process::id().to_string())).ok()?;
     let args: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
-    let _ = writeln!(f, "#{{}}", args.join("\u{{1f}}"));
+    // the header names this process and its parent (schema-build.mjs): a test that re-runs its own binary for one probe test must be
+    // credited with what the child reaches, and the child's own `--exact <probe>` would credit the probe, which runs as a no-op alone
+    let parent = std::fs::read(format!("/proc/{{}}/cmdline", std::os::unix::process::parent_id()))
+        .map(|b| b.split(|c| *c == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned()).collect::<Vec<_>>().join("\u{{1f}}"))
+        .unwrap_or_default();
+    let _ = f.write_all(format!("#{{}}\u{{1e}}{{}}\n", args.join("\u{{1f}}"), parent).as_bytes());
     Some(Mutex::new(f))
 }}
 "##,
@@ -950,6 +955,12 @@ mod tests {
         let r = runtime(3);
         assert!(r.contains("pub fn fwd() -> Vec<(&'static str, std::ffi::OsString)> {"));
         assert!(r.contains(r#"["PCA_MUTANT", "PCA_SCHEMA_TRACE"]"#));
+    }
+
+    #[test]
+    fn the_trace_header_names_the_parent_process() {
+        let r = runtime(3);
+        assert!(r.contains("/proc/{}/cmdline") && r.contains(r#"\u{1e}"#));
     }
 
     #[test]

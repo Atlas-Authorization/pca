@@ -58,6 +58,29 @@ const checkUnreached = new Set(mine2.filter(unreachedOf).sort((a, b) => hash(a.n
 const isCheck = (m) => (unreachedOf(m) ? checkUnreached.has(m.name) : hash(m.name) % 8 === 0);
 const status = new Map(), runErrors = [], stat = { subset: 0, subsetCaught: 0, full: 0, decided: 0 };
 let sigkilled = 0, next = 0;
+// a SIGKILLed test line in the log, or the run's own process killed by SIGKILL that our timeout did not send (the OOM killer took the runner)
+const killed = (txt, r) => signals(txt).includes('SIGKILL') || (r.sig === 'SIGKILL' && !r.timedOut);
+// Which test made the full suite fail, and is it the trace that is incomplete? Each failing test runs alone with the mutant active and
+// the trace on: failing alone and reaching the site = the baseline trace lost it; failing alone without reaching it = a process the
+// trace does not follow; passing alone = the failure depended on the load of the full run (a flaky test, not a trace gap).
+async function whyFull(m, txt) {
+  const fl = [...new Set([...txt.matchAll(/^\s*(?:TRY \d+ )?FAIL\s+\[[^\]]*\]\s+(?:\(\s*\d+\/\s*\d+\)\s+)?(\S+)\s+(\S+)\s*$/gm)].map((x) => `${x[1]}\t${x[2]}`))].slice(0, 5);
+  if (!fl.length) return 'the full suite failed with no FAIL line naming a test (see the log)';
+  const res = [];
+  for (const k of fl) {
+    const dir = path.join(out, 'why', `${m.id}-${res.length}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const lg = path.join(out, 'logs', `${m.id}-why-${res.length}.log`);
+    const w = await run([...reuse, '-E', filterOf([k.split('\t')])], { PCA_MUTANT: String(m.id), PCA_SCHEMA_TRACE: dir }, lg, limitFull);
+    const reached = fs.readdirSync(dir).some((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').includes(String(m.id)));
+    const t = k.replace('\t', ' ');
+    const inTrace = (reach.sites[m.id] ?? []).some((i) => tests[i].slice(0, 2).join('\t') === k);
+    res.push(w.code !== 0 && plainFail(fs.readFileSync(lg, 'utf8'))
+      ? `${t} fails alone with the mutant active (${reached ? 'it reaches the site: the baseline trace lost it' : 'the site is reached by a process the trace does not follow'}${inTrace ? '; in the reach map' : ''})`
+      : `${t} passes alone: it failed only under the full suite's load (a flaky test, not a trace gap)`);
+  }
+  return `the failing test(s): ${res.join('; ')}`;
+}
 async function decide(m, wi) {
   const sel = all.has(m.id) ? null : reach.sites[m.id] ?? [];
   const log = (k) => path.join(out, 'logs', `${m.id}-${k}.log`);
@@ -69,9 +92,10 @@ async function decide(m, wi) {
     const lim = Math.min(limitFull, Math.max(Number(opt('min-timeout', '60')), Number(opt('multiplier', '5')) * sel.reduce((a, i) => a + tests[i][2], 0)));
     sub = await run([...reuse, '-E', filterOf(sel.map((i) => tests[i]))], env, log('subset'), lim);
     const txt = fs.readFileSync(log('subset'), 'utf8');
+    // a cgroup OOM kill in the reaching-tests run counts even when the mutant is then decided by the full suite (the full run may not repeat it)
+    if (killed(txt, sub)) sigkilled++;
     if (sub.code !== 0 && !sub.timedOut && plainFail(txt)) {
       stat.subsetCaught++; status.set(m.name, 'caught');
-      if (signals(txt).includes('SIGKILL')) sigkilled++;
       return `caught (${sel.length} reaching test(s)) in ${sub.s.toFixed(0)}s`;
     }
   }
@@ -81,7 +105,7 @@ async function decide(m, wi) {
   const f = await run(reuse, env, log('full'), limitFull);
   const txt = fs.readFileSync(log('full'), 'utf8');
   const sig = signals(txt);
-  if (sig.includes('SIGKILL')) sigkilled++;
+  if (killed(txt, f)) sigkilled++;
   if (f.timedOut) status.set(m.name, 'timeout');
   else if (f.code === 0) status.set(m.name, 'missed');
   else {
@@ -92,7 +116,7 @@ async function decide(m, wi) {
         kind: sig.length ? sig.join('+') : 'no FAIL line', evidence: evidence(txt), name: m.name });
     }
   }
-  if (viaMap && status.get(m.name) !== 'missed') fail(`the reach map said ${m.name} is missed (no test reaching it fails), the full suite says ${status.get(m.name)}: the trace is incomplete`);
+  if (viaMap && status.get(m.name) !== 'missed') fail(`the reach map said ${m.name} is missed (no test reaching it fails), the full suite says ${status.get(m.name)}: ${await whyFull(m, txt)}`);
   return `${status.get(m.name)} (full suite${sub ? ', after the reaching tests' : ''}) in ${((sub?.s ?? 0) + f.s).toFixed(0)}s`;
 }
 async function work(wi) {
