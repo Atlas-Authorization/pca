@@ -437,7 +437,7 @@ COV = begin
   f = d && !d.empty? && File.join(d, FILE.delete_prefix("#{Oracle::ROOT}/").gsub('/', '__'))
   if f && File.file?(f) && File.file?(File.join(d, 'units.json'))
     rec = JSON.parse(File.read(f))
-    rec['optin'] ? nil : { units: JSON.parse(File.read(File.join(d, 'units.json'))), load: rec['load'].to_h { |l| [l, true] },
+    rec['optin'] ? nil : { units: JSON.parse(File.read(File.join(d, 'units.json'))).then { |u| u['all'] }, failed: JSON.parse(File.read(File.join(d, 'units.json')))['failed'], load: rec['load'].to_h { |l| [l, true] },
                            coverable: rec['coverable'].to_h { |l| [l, true] }, lines: rec['lines'].transform_values { |h| h.to_i(16) } }
   end
 end
@@ -563,7 +563,7 @@ end
 # survivors are proven by confirming a deterministic sample with the FULL oracle (MUT_CONFIRM=all: every one): a mismatch is printed
 # and fails the shard, so the fast path is shown equal to the slow one on every run.
 ALL_UNITS = Oracle.units.map(&:first)
-UNRECORDED = COV ? ALL_UNITS - COV[:units] : []
+UNRECORDED = COV ? (ALL_UNITS - COV[:units]) + COV[:failed] : [] # bit i of a line's set = COV[:units][i]; a unit the map does not know, or that failed on the unmutated source, always runs
 CONFIRM_ALL = ENV['MUT_CONFIRM'] == 'all'
 SEL = {}   # mutant id => Set of unit names to run
 FULL = {}  # mutant id => true: run the full oracle (a confirmation, or a sampled no-coverage mutant)
@@ -726,7 +726,7 @@ until queue.empty? && running.empty?
     next
   end
   if CHECK[m.id] && !%w[SURVIVED].include?(status) && !status.start_with?('RUN_ERROR')
-    mismatches << "#{m.id} #{CHECK[m.id] == :nocov ? 'reached by no unit' : 'survived its covering units'}: #{mutant_label(m)} (line #{m.line}) is #{status} in the full oracle (#{killer}); selected #{SEL[m.id] ? SEL[m.id].size : 'all'} unit(s), the killer is #{SEL[m.id]&.include?(killer) ? 'IN' : 'NOT in'} the set and #{COV && COV[:units].include?(killer) ? 'is' : 'is NOT'} a recorded unit"
+    mismatches << "#{m.id} #{CHECK[m.id] == :nocov ? 'reached by no unit' : 'survived its covering units'}: #{mutant_label(m)} (line #{m.line}) is #{status} in the full oracle (#{killer}); selected #{SEL[m.id] ? SEL[m.id].size : 'all'} unit(s), the killer is #{SEL[m.id]&.include?(killer) ? 'IN' : 'NOT in'} the set and #{COV && COV[:units].include?(killer) && !COV[:failed].include?(killer) ? 'is' : 'is NOT'} a recorded unit"
   end
   $stderr.puts "killed-by-deadline #{killer}" if status == 'KILLED(deadline)'
   $stderr.puts "killed-by-crash #{killer}" if status == 'KILLED(crash)'
