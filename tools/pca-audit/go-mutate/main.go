@@ -656,5 +656,16 @@ func main() {
 		tasks = append(tasks, t)
 	}
 	runTasks(tasks, o)
+	// self-check: a harness that applies nothing (wrong tags, wrong package set, overlay not taking effect) makes every covered
+	// mutant survive. Real suites kill some of 10+ covered mutants; zero kills is the harness, not the tests.
+	cv, kl := 0, 0
+	for _, t := range tasks {
+		if t.tests != nil && len(t.tests) == 0 { continue }
+		switch { case t.m.Status == "SURVIVED": cv++; case t.m.Status == "killed" || t.m.Status == "killed-timeout" || t.m.Status == "run-error": kl++; cv++ }
+	}
+	if cv >= 10 && kl == 0 {
+		fmt.Fprintf(os.Stderr, "go-mutate: SELF-CHECK FAILED: %d mutants covered by tests and none killed (tags %q, dir %s): the test command is not testing the mutants\n", cv, *tags, abs)
+		os.Exit(1)
+	}
 	finish(mine, *shard, *out)
 }
