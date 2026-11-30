@@ -212,14 +212,20 @@ const tests = [...dur.keys()], tix = new Map(tests.map((k, i) => [k, i]));
 if (!tests.length) fail('no PASS lines parsed from the baseline log (nextest output format?)');
 const sites = {}, all = new Set();
 let unattributed = 0;
+// a process is credited to the test nextest started it for (its parent is nextest). A process whose parent is itself a test process
+// (a test re-running its binary for one probe test, as safe_regex's child groups do) is credited to THAT test; any other process, or
+// one whose parent could not be read, names no test (its mutants run the full suite). A pid file may hold several processes (pid
+// reuse): each header line starts a new one.
+const testKey = (cmd) => { const a = cmd.split('\x1f'), x = a.indexOf('--exact'); return x >= 0 ? `${binOf.get(path.basename(a[0])) ?? '?'}\t${a[x + 1]}` : null; };
+const creditOf = (head) => {
+  const [own, parent = ''] = head.slice(1).split('\x1e');
+  if (/nextest/.test(path.basename(parent.split('\x1f')[0]))) return testKey(own);
+  return testKey(parent);
+};
 for (const f of fs.readdirSync(trace)) {
-  const ls2 = fs.readFileSync(path.join(trace, f), 'utf8').split('\n').filter(Boolean);
-  if (!ls2.length || !ls2[0].startsWith('#')) continue;
-  const args = ls2[0].slice(1).split('\x1f'), x = args.indexOf('--exact');
-  const key = x >= 0 ? `${binOf.get(path.basename(args[0])) ?? '?'}\t${args[x + 1]}` : null;
-  const ti = key != null ? tix.get(key) : undefined;
-  if (ti === undefined) unattributed++;
-  for (const l of ls2.slice(1)) {
+  let ti;
+  for (const l of fs.readFileSync(path.join(trace, f), 'utf8').split('\n').filter(Boolean)) {
+    if (l.startsWith('#')) { const k = creditOf(l); ti = k != null ? tix.get(k) : undefined; if (ti === undefined) unattributed++; continue; }
     const id = Number(l);
     if (ti === undefined) all.add(id);
     else (sites[id] ??= new Set()).add(ti);
