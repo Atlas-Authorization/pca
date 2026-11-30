@@ -5,7 +5,13 @@
 //   1. first against only the tests that reach the mutant (schema-build's reach map); a plain FAIL there is a real failing test:
 //      caught. A mutant no test reaches, reached from a process that names no test, or reached by 60% of the tests or more,
 //      skips this step.
-//   2. anything not caught there runs the FULL suite before it is recorded, exactly as cargo-mutants decides it: our timeout
+//   2. a mutant that NO test reaches, or whose reaching tests all pass, is MISSED without the full suite (a test that never executes
+//      the mutated site cannot see it: the suite is deterministic, and every process of the baseline was traced). That was measured to
+//      be the cost of a slice (about 245 s per full-suite run, hours per slice), so the reach map decides, and the trace is
+//      VALIDATED by the full suite on a deterministic sample of those mutants (3 unreached + 1 in 8 of the others per slice): one of
+//      them not missed fails the slice loudly. Mutants reached from a process that names no test, by 60% of the tests or more, or
+//      whose reaching tests TIME OUT still run the full suite.
+//   3. anything else runs the FULL suite before it is recorded, exactly as cargo-mutants decides it: our timeout
 //      (max(min-timeout, multiplier x this runner's unmutated suite)) -> timeout; exit 0 -> missed; else caught, and a caught one
 //      with no plain FAIL line (signal-killed or terminated tests only) is a run error.
 //   node schema-run.mjs --bundle=<schema-build out dir> --run=<r> --runs=<R> --out=<dir> --run-errors=<file> [-j=2]
@@ -13,6 +19,7 @@
 // Writes <out>/results.json ({name, status, key}), <out>/sigkilled.txt and the run-error list (the statement shards' format).
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { run, plainFail, signals, evidence, filterOf, srcLine, parseName } from './schema-lib.mjs';
 
@@ -44,13 +51,19 @@ const limitFull = Math.max(Number(opt('min-timeout', '60')), Number(opt('multipl
 console.error(`baseline suite ${bl.s.toFixed(0)} s; full-suite timeout ${limitFull.toFixed(0)} s`);
 
 const tests = reach.tests, all = new Set(reach.all);
-const status = new Map(), runErrors = [], stat = { subset: 0, subsetCaught: 0, full: 0 };
+const hash = (x) => parseInt(crypto.createHash('sha256').update(x).digest('hex').slice(0, 8), 16);
+const unreachedOf = (m) => !all.has(m.id) && (reach.sites[m.id] ?? []).length === 0;
+// the trace-validation sample: the full suite on these must also say missed
+const checkUnreached = new Set(mine2.filter(unreachedOf).sort((a, b) => hash(a.name) - hash(b.name)).slice(0, 3).map((m) => m.name));
+const isCheck = (m) => (unreachedOf(m) ? checkUnreached.has(m.name) : hash(m.name) % 8 === 0);
+const status = new Map(), runErrors = [], stat = { subset: 0, subsetCaught: 0, full: 0, decided: 0 };
 let sigkilled = 0, next = 0;
 async function decide(m, wi) {
   const sel = all.has(m.id) ? null : reach.sites[m.id] ?? [];
   const log = (k) => path.join(out, 'logs', `${m.id}-${k}.log`);
   const env = { PCA_MUTANT: String(m.id), PCA_SCHEMA_TRACE: undefined };
   let sub = null;
+  if (unreachedOf(m) && !isCheck(m)) { stat.decided++; status.set(m.name, 'missed'); return 'missed (no test reaches it) in 0s'; }
   if (sel && sel.length && sel.length < 0.6 * tests.length) {
     stat.subset++;
     const lim = Math.min(limitFull, Math.max(Number(opt('min-timeout', '60')), Number(opt('multiplier', '5')) * sel.reduce((a, i) => a + tests[i][2], 0)));
@@ -62,6 +75,8 @@ async function decide(m, wi) {
       return `caught (${sel.length} reaching test(s)) in ${sub.s.toFixed(0)}s`;
     }
   }
+  const viaMap = unreachedOf(m) || (sub && sub.code === 0 && !sub.timedOut);
+  if (viaMap && !isCheck(m)) { stat.decided++; status.set(m.name, 'missed'); return `missed (its ${sel.length} reaching test(s) pass) in ${sub.s.toFixed(0)}s`; }
   stat.full++;
   const f = await run(reuse, env, log('full'), limitFull);
   const txt = fs.readFileSync(log('full'), 'utf8');
@@ -77,6 +92,7 @@ async function decide(m, wi) {
         kind: sig.length ? sig.join('+') : 'no FAIL line', evidence: evidence(txt), name: m.name });
     }
   }
+  if (viaMap && status.get(m.name) !== 'missed') fail(`the reach map said ${m.name} is missed (no test reaching it fails), the full suite says ${status.get(m.name)}: the trace is incomplete`);
   return `${status.get(m.name)} (full suite${sub ? ', after the reaching tests' : ''}) in ${((sub?.s ?? 0) + f.s).toFixed(0)}s`;
 }
 async function work(wi) {
@@ -103,4 +119,4 @@ fs.writeFileSync(opt('run-errors'), JSON.stringify(runErrors.map(({ name, ...e }
 fs.writeFileSync(path.join(out, 'sigkilled.txt'), String(sigkilled));
 for (const e of runErrors) if (e.kind !== 'timeout') console.log(`::warning::run error (${e.kind}${e.evidence ? ', ' + e.evidence : ''}): ${e.file}:${e.lineno} ${e.mutant}`);
 const c = {}; for (const s of status.values()) c[s] = (c[s] ?? 0) + 1;
-console.error(`run ${r}/${R}: ${JSON.stringify(c)}; ${stat.subset} first against their reaching tests (${stat.subsetCaught} caught there), ${stat.full} on the full suite`);
+console.error(`run ${r}/${R}: ${JSON.stringify(c)}; ${stat.subset} first against their reaching tests (${stat.subsetCaught} caught there), ${stat.decided} missed by the reach map, ${stat.full} on the full suite`);

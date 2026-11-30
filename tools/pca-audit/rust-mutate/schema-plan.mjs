@@ -20,7 +20,7 @@ export function groups(cm, stmt, G, R, weights = {}) {
   const total = gs.reduce((a, g) => a + g.n, 0);
   if (R < gs.length) throw new Error(`${R} run shards for ${gs.length} groups`);
   // weights: measured cost per mutant relative to the others (group index -> factor); run shards follow measured minutes, not counts
-  const wn = gs.map((g, i) => g.n * (weights[i] ?? 1)), wt = wn.reduce((a, b) => a + b, 0);
+  const wn = gs.map((g, i) => g.n * (weights[i] ?? weights.default ?? 1)), wt = wn.reduce((a, b) => a + b, 0);
   const exact = wn.map((x) => (R * x) / wt);
   const runs = exact.map((x) => Math.max(1, Math.floor(x)));
   let left = R - runs.reduce((a, b) => a + b, 0);

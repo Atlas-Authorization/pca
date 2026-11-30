@@ -35,7 +35,7 @@ function buildExcluded(pkg) {
   return res;
 }
 // ---- cost model --------------------------------------------------------------------------------------------------------------------
-const TARGET = 34, DRY = 4, CAPU = 8; // minutes: shard wall budget (the job limit is for a hung run, not the plan), per-package dry run, largest unit
+const TARGET = 30, DRY = 3, CAPU = 8; // minutes: shard wall budget (the job limit is for a hung run, not the plan), per-package dry run, largest unit
 // files whose shard.sh special case matches the whole file token (a line range would skip it)
 const WHOLE = new Set(['pca-mpc/src/otx.ts', 'pca-mpc/src/net/party-main.ts', 'pca/src/frost-net-runner.ts']);
 const cost = JSON.parse(readFileSync(new URL('./ts-stryker-cost.json', import.meta.url), 'utf8'));

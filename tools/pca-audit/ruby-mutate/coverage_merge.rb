@@ -18,7 +18,7 @@ names = parts.first['units']
 problems << 'the parts name different units' unless parts.all? { |p| p['units'] == names }
 count = Hash.new(0)
 parts.each do |p|
-  problems << "part #{p['part']}: assigned units differ from its share" unless p['mine'] == (0...names.size).select { |i| i % of == p['part'] - 1 }
+  problems << "part #{p['part']} dealt the units by a different plan than part #{parts.first['part']}" unless p['plan'] == parts.first['plan']
   (p['recorded'] + p['failed']).each { |i| count[i] += 1 }
   problems << "part #{p['part']}: recorded + failed is not exactly its assigned units" unless (p['recorded'] + p['failed']).sort == p['mine'].sort
 end
@@ -30,6 +30,12 @@ files = parts.flat_map { |p| p['bits'].keys + p['load'].keys + p['coverable'].ke
 bits = Hash.new { |h, f| h[f] = Hash.new(0) }
 parts.each { |p| p['bits'].each { |f, ls| ls.each { |l, h| bits[f][l.to_i] |= h.to_i(16) } } }
 cover = files.to_h { |f| [f, parts.flat_map { |p| p['coverable'][f] || [] }.uniq.sort] }
+# a static unit (a differential that does nothing outside its libs) covers every executable line of those files
+parts.each do |p|
+  p['static'].each do |i, libs|
+    cover.each { |f, ls| ls.each { |l| bits[f][l] |= (1 << i.to_i) } if libs.include?(File.basename(f)) }
+  end
+end
 # a unit that started a process covers every executable line of every file
 mask = parts.flat_map { |p| p['spawned'] }.sum(0) { |i| 1 << i }
 unless mask.zero?

@@ -7,11 +7,16 @@
 # (mutate.rb then always runs it). A unit that starts a process (spawn, system, fork, popen...) can run library lines Coverage cannot
 # see here: it is recorded as covering every executable line of every loaded lib file (the merge expands it: the file set is the
 # union over the parts).
+# The units are dealt to the parts by weight (longest first onto the lightest part; weights = the unit's clean time in the baseline run,
+# MUT_BASELINE=<dir with baseline.json>; without it every unit weighs 1), the same deal in every part. A "base ... differential" unit is not
+# run: it does nothing for a mutated file outside its libs (DiffUtil.skip?), so it is recorded as covering every executable line of those
+# files (MutationKill::STATIC_LIBS), exactly what it observes in a mutation run, and costs nothing here.
 #   ruby coverage.rb <out dir> [<part> <of>]
 require 'coverage'
 Coverage.start(lines: true) # counters, cleared per unit (Coverage.result(clear: true) zeroes them): every unit is attributed ALL the lines it executes, shared ones included. Before the library is loaded: only files loaded afterwards are tracked
 require 'json'
 require 'fileutils'
+require 'digest'
 out = ARGV.fetch(0)
 part = (ARGV[1] || 1).to_i
 of = (ARGV[2] || 1).to_i
@@ -58,13 +63,31 @@ Process.singleton_class.prepend(SpawnWatch)
 IO.singleton_class.prepend(PopenWatch)
 spawners = []
 units = Oracle.units
-mine = (0...units.size).select { |i| i % of == part - 1 }
+static = (defined?(MutationKill::STATIC_LIBS) ? MutationKill::STATIC_LIBS : {})
+base = (d = ENV['MUT_BASELINE']) && File.file?(File.join(d, 'baseline.json')) ? JSON.parse(File.read(File.join(d, 'baseline.json')))['timings'] : {}
+weight = ->(i) { static.key?(units[i][0]) ? 0.0 : (base[units[i][0]] || (base.empty? ? 1.0 : 0.5)).to_f }
+load_of = Array.new(of, 0.0)
+deal = Array.new(of) { [] }
+(0...units.size).sort_by { |i| [-weight.call(i), i] }.each do |i|
+  k = (0...of).min_by { |j| [load_of[j], j] }
+  deal[k] << i
+  load_of[k] += weight.call(i)
+end
+mine = deal[part - 1].sort
+warn "coverage part #{part}/#{of}: #{mine.size} unit(s), weight #{load_of[part - 1].round(1)} s (parts: #{load_of.map { |w| w.round }.join('/')})"
+plan = Digest::SHA256.hexdigest(deal.map { |x| x.sort.join(',') }.join(';'))
 bits = Hash.new { |h, f| h[f] = Hash.new(0) }
 recorded = []
 failed = []
 spawned = []
+seconds = {}
 mine.each do |i|
   name, fn = units[i]
+  if static.key?(name)
+    recorded << i
+    next
+  end
+  t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
   $cov_spawned = false
   ok = begin
     fn.call ? true : false
@@ -73,6 +96,8 @@ mine.each do |i|
     false
   end
   cov = snap.call
+  seconds[name] = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0).round(2)
+  warn "  slow under coverage: #{name} #{seconds[name]} s (clean #{base[name]&.round(2) || '?'} s)" if seconds[name] > 20
   unless ok
     failed << i
     next
@@ -87,7 +112,7 @@ coverable = files.to_h do |f|
 end
 FileUtils.mkdir_p(out)
 File.write(File.join(out, 'part.json'), JSON.generate(
-  'part' => part, 'of' => of, 'units' => units.map(&:first), 'mine' => mine, 'recorded' => recorded, 'failed' => failed, 'spawned' => spawned,
+  'part' => part, 'of' => of, 'plan' => plan, 'static' => mine.select { |i| static.key?(units[i][0]) }.to_h { |i| [i.to_s, static[units[i][0]]] }, 'seconds' => seconds, 'units' => units.map(&:first), 'mine' => mine, 'recorded' => recorded, 'failed' => failed, 'spawned' => spawned,
   'optin' => opt_in, 'load' => load_cov, 'coverable' => coverable,
   'bits' => bits.transform_values { |h| h.to_h { |l, b| [l.to_s, b.to_s(16)] } }
 ))

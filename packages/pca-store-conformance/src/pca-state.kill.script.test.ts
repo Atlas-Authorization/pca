@@ -649,10 +649,18 @@ describe('pcaStateWorkerMain', () => {
   it('a gated worker takes round 0 from the parent after it announces itself', async () => {
     const { full } = prepare(fake(), { copies: 0, rounds: 1, roundMs: 20, gate: true });
     const sent: unknown[] = [];
+    // process.send exists only under a forked IPC channel; Stryker's vitest runner has none, and spyOn needs an existing property
+    const hadSend = typeof process.send === 'function';
+    if (!hadSend) (process as { send?: unknown }).send = () => true;
     vi.spyOn(process, 'send').mockImplementation(((m: unknown) => void sent.push(m) ?? true) as unknown as typeof process.send);
     vi.spyOn(process, 'once').mockImplementation(((_e: string, fn: (m: unknown) => void) => void queueMicrotask(() => fn({ origin: 7 }))) as unknown as typeof process.once);
     vi.spyOn(Date, 'now').mockReturnValue(1000);
-    await pcaStateWorkerMain(full);
+    try {
+      await pcaStateWorkerMain(full);
+    } finally {
+      vi.restoreAllMocks();
+      if (!hadSend) delete (process as { send?: unknown }).send;
+    }
     expect(sent).toEqual([{ ready: true }]);
     expect(lines(full.out)).toBe(raw(L(1, 0, 0, 0)));
   });
