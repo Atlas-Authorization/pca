@@ -101,7 +101,7 @@ if (phase === 'build') for (let round = 1; ; round++) {
   for (const e of errs) {
     if (built.has(`${e.file}:${e.line}`)) continue;
     const h = held.get(e.file);
-    if (!h.size) continue;
+    if (!h?.size) continue; // an error in a file the schema does not rewrite holds no mutants (the cascade counted above)
     const { ids, how } = blameIds(fs.readFileSync(path.join(pkg, e.file), 'utf8'), h, e.line);
     for (const id of ids) if (!fallback.has(id)) { fallback.set(id, `schema build (${how}): ${e.msg.slice(0, 80)}`); h.delete(id); blame.deferredIds.delete(id); moved++; coarse[how.split(' ')[0]] = (coarse[how.split(' ')[0]] ?? 0) + 1; }
   }

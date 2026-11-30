@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Fallback plan and collection of the schema runs (pca-rust mutation workflow).
-//   node schema-collect.mjs fbplan --list=<dir> --decs=<dir> --crates=<CRATES json> --run-id=<id> --names-out=<dir> [--budget=45]
+//   node schema-collect.mjs fbplan --list=<dir> --decs=<dir> --crates=<CRATES json> --run-id=<id> --names-out=<dir> [--budget=<worker-minutes per job, both kinds; default cm 60 / stmt 30>]
 //     -> stdout: matrix={include:[...]}. The shard matrix: (a) every FALLBACK mutant (schema-gen could not hold it, or its schema
 //     text did not compile) packed into real per-mutant shards (cargo-mutants / stmt-run --names) by estimated cost, `budget`
 //     worker-minutes each; (b) SAMPLES: one schema mutant per run shard (deterministic in the run id), also run by the real
@@ -19,9 +19,14 @@ const opt = (n, d) => argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.length 
 const rdj = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const files = (d, re) => { const o = []; const w = (x) => { if (!fs.existsSync(x)) return; for (const e of fs.readdirSync(x, { withFileTypes: true })) { const p = path.join(x, e.name); if (e.isDirectory()) w(p); else if (re.test(e.name)) o.push(p); } }; w(d); return o.sort(); };
 
-// worker-minutes per real per-mutant build + test (measured on 0.6: ~4; a mutant whose schema text failed to compile is most
-// likely unviable, which stops at the build)
-const cost = (f) => (f.why?.startsWith('schema build') ? 1.2 : 4);
+// worker-minutes per real per-mutant build + test, measured on run 46355736613 (cargo-mutants: 145 s build + 65 s test = 3.5, 25 mutants
+// of one shard; statement mutants: 145 s build + 180 s test = 5.4, 8 mutants of one) times 1.3. A mutant whose schema text failed to
+// compile is most likely unviable, which stops at the build (1.2 before, x1.3).
+const cost = (f, kind) => (f.why?.startsWith('schema build') ? 1.6 : kind === 'stmt' ? 7 : 4.5);
+// worker-minutes per job (2 workers, so half in wall minutes) so that a job is about 30 wall minutes of measured work plus its set-up:
+// a cargo-mutants shard sets up in about 14 min (checkout, tool install, 562 s baseline build + 83 s test), a statement shard in about
+// 37 min (two cold per-worker builds, then the baseline tests: s257 took 56 of the 60 allowed with 10 mutants), so it gets 15 wall minutes.
+const BUDGET = { cm: 60, stmt: 30 };
 const UNV_SAMPLES = 3; // per group: mutants the schema build found unviable are also built for real, once each, and compared
 const h = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
@@ -36,13 +41,13 @@ export function splitMatrices(include, cap = 256, max = 2) {
   return ms;
 }
 
-export function fbplan(decs, cmNames, runId, budget) {
+export function fbplan(decs, cmNames, runId, budget = BUDGET) {
   const pack = (items, kind, sample) => {
-    const bins = [];
-    for (const it of items.sort((a, b) => cost(b) - cost(a) || a.name.localeCompare(b.name))) {
-      let b = bins.find((x) => x.c + cost(it) <= budget);
+    const bins = [], cap = typeof budget === 'number' ? budget : budget[kind], c = (it) => cost(it, kind);
+    for (const it of items.sort((a, b) => c(b) - c(a) || a.name.localeCompare(b.name))) {
+      let b = bins.find((x) => x.c + c(it) <= cap);
       if (!b) bins.push(b = { c: 0, names: [] });
-      b.c += cost(it); b.names.push(it.name);
+      b.c += c(it); b.names.push(it.name);
     }
     return bins.map((b) => ({ kind, sample, names: b.names.sort(), est: b.c }));
   };
@@ -90,14 +95,14 @@ if (argv.includes('--self-test')) {
     [collect(P, [{ name: 'a', status: 'caught' }, { name: 'b', status: 'caught' }, { name: 'c', status: 'caught' }], [{ name: 'c', status: 'caught' }], []).errs.some((e) => e.startsWith('two decisions')), 'a double decision fails'],
     [collect(P, [{ name: 'a', status: 'missed' }, { name: 'b', status: 'caught' }], [{ name: 'c', status: 'caught' }], [{ name: 'a', status: 'caught' }]).errs.some((e) => e.startsWith('SCHEMA MISMATCH')), 'a sample mismatch fails'],
   ];
-  const fp = fbplan([{ runs: 2, schema: ['x1', 'x2', 'x3'], fallback: [{ name: 'f1', why: 'const fn' }, { name: 'f2', why: 'schema build: E0308' }] }], new Set(['x1', 'x2', 'f1']), '7', 4);
+  const fp = fbplan([{ runs: 2, schema: ['x1', 'x2', 'x3'], fallback: [{ name: 'f1', why: 'const fn' }, { name: 'f2', why: 'schema build: E0308' }] }], new Set(['x1', 'x2', 'f1']), '7', 12);
   t.push([fp.filter((e) => e.sample).flatMap((e) => e.names).length === 2, 'one sample per run shard']);
   t.push([fp.filter((e) => !e.sample).flatMap((e) => e.names).sort().join() === 'f1,f2', 'every fallback planned once']);
-  t.push([fp.every((e) => e.est <= 4), 'the budget holds']);
+  t.push([fp.every((e) => e.est <= 12), 'the budget holds']);
   const okc = collect(new Set(['a', 'u']), [{ name: 'a', status: 'caught' }], [], [{ name: 'u', status: 'unviable' }], [{ name: 'u', status: 'unviable' }]);
   t.push([okc.errs.length === 0 && okc.same === 1, 'a compile-decided mutant is one decision and its sample is compared']);
   t.push([collect(new Set(['a', 'u']), [{ name: 'a', status: 'caught' }], [], [{ name: 'u', status: 'caught' }], [{ name: 'u', status: 'unviable' }]).errs.some((e) => e.startsWith('SCHEMA MISMATCH')), 'a compile-decided mutant that builds for real fails']);
-  const fu = fbplan([{ runs: 1, schema: ['x1'], fallback: [], unviable: [{ name: 'u1', why: 'schema build: E0277' }] }], new Set(['x1', 'u1']), '7', 4);
+  const fu = fbplan([{ runs: 1, schema: ['x1'], fallback: [], unviable: [{ name: 'u1', why: 'schema build: E0277' }] }], new Set(['x1', 'u1']), '7', 12);
   t.push([fu.filter((e) => !e.sample).length === 0 && fu.filter((e) => e.sample).flatMap((e) => e.names).sort().join() === 'u1,x1', 'unviable mutants are sampled, never planned as fallback']);
   const inc = Array.from({ length: 300 }, (_, i) => ({ shard: i }));
   const sm = splitMatrices(inc, 256, 2);
@@ -105,6 +110,10 @@ if (argv.includes('--self-test')) {
   t.push([splitMatrices(inc.slice(0, 10)).length === 1 && splitMatrices([]).length === 0, 'a small plan is one matrix, an empty one none']);
   let over = false; try { splitMatrices(Array.from({ length: 513 }, (_, i) => ({ shard: i }))); } catch { over = true; }
   t.push([over, 'a plan beyond the available matrices fails loudly']);
+  const many = Array.from({ length: 40 }, (_, i) => ({ name: `s${i}`, why: '' }));
+  const dp = fbplan([{ runs: 1, schema: [], fallback: many }], new Set(many.slice(0, 20).map((m) => m.name)), '7');
+  const per = (k) => dp.filter((e) => e.kind === k && !e.sample);
+  t.push([per('cm').every((e) => e.est <= 60) && per('stmt').every((e) => e.est <= 30) && Math.max(...per('stmt').map((e) => e.names.length)) === 4 && Math.max(...per('cm').map((e) => e.names.length)) === 13, 'default budgets: 13 cargo-mutants or 4 statement mutants a job']);
   const bad = t.filter(([c]) => !c);
   for (const [, w] of bad) console.error('self-test failed: ' + w);
   if (bad.length) process.exit(1);
@@ -122,7 +131,7 @@ if (cmd === 'fbplan') {
   fs.mkdirSync(no, { recursive: true });
   const c0 = cs.find((c) => c.schema);
   const ex = (c) => [...(c.exclude ? [`${c.dir}/${c.exclude}/**`] : []), ...(c.win ? c.win.split(',').map((f) => `${c.dir}/${f}`) : [])].join(',');
-  const plan = fbplan(decs, new Set(cm.map((m) => m.name)), opt('run-id'), Number(opt('budget', '45')));
+  const plan = fbplan(decs, new Set(cm.map((m) => m.name)), opt('run-id'), opt('budget') ? Number(opt('budget')) : BUDGET);
   plan.forEach((e, i) => {
     const id = `${e.sample ? 's' : 'f'}${i + 1}`;
     fs.writeFileSync(path.join(no, `${id}.json`), JSON.stringify(e.names));

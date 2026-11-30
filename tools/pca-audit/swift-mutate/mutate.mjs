@@ -57,8 +57,20 @@ function treeHash() {
 // is the only oracle). The constants are a model, not a measurement: they only have to rank files so hot regions get smaller slices.
 const COST = { build: 1, pNamed: 0.12, pUnnamed: 0.4, rCap: 120, minBytes: 20000 };
 const costMemo = new Map(), suiteBytes = new Map();
+// The opt-in modules are judged by their own test target, not the verifier's, so the model below does not apply to them: their files cost 1 per
+// mutant unless MOD_COST says otherwise. MOD_COST is MEASURED (run 46326396995, slice durations by the file a slice covers, the share of slices
+// that hit the 60-minute limit), x1.3 for headroom; the MPC / mesh / offline / protocol code runs 2-3x slower per mutant than the rest.
+const MOD_RE = /(^|\/)Sources\/(AtlasPCA(VDF|Pairing|Fhe|LweOt|Mpc|MpcNet|FnDsa|Wasm|Ada|OpenSSL|Less)|pca-mpc-party)\//;
+const MOD_COST = {
+  'AtlasPCAMpc/Mpc.swift': 1, 'AtlasPCAMpc/MpcSpdz.swift': 1, 'AtlasPCAMpc/MpcOt.swift': 1, 'AtlasPCAMpc/MpcMascot.swift': 1,
+  'AtlasPCAMpc/MpcLibcrypto.swift': 1, 'AtlasPCAMpc/MpcNetOt.swift': 1, 'AtlasPCAMpc/MpcKemOtRounds.swift': 0.75, 'AtlasPCAMpc/MpcOtx.swift': 0.75,
+  'AtlasPCAMpc/MpcEc.swift': 0.67, 'AtlasPCAMpc/MpcNet.swift': 0.67, 'AtlasPCAMpc/MpcKemOt.swift': 0.67, 'AtlasPCAMpc/MpcSurface.swift': 0.67,
+  'AtlasPCAMpcNet/NetMesh.swift': 2, 'AtlasPCAMpcNet/NetOffline.swift': 2, 'AtlasPCAMpcNet/NetProtocol.swift': 1.5,
+  'AtlasPCAVDF/Montgomery.swift': 2,
+};
 function staticCost(file) {
   if (costMemo.has(file)) return costMemo.get(file);
+  if (MOD_RE.test(file)) { const c = MOD_COST[file.replace(/^.*Sources\//, '')] ?? 1; costMemo.set(file, c); return c; }
   const t = targetOfFile(file), dir = path.join(pkg, 'Tests', t);
   if (!suiteBytes.has(t)) {
     const fl = []; let total = 0;
@@ -807,6 +819,8 @@ if (cmd === 'run') {
       if (st.attempts) { pending.push({ ...m.item, att: 2 }, { ...m.item, att: 3 }); continue; }
       if (m.item?.att) { results.push(rec(m, st.status, { ended: st.ended !== false, ...(st.evidence ? { evidence: st.evidence } : st.trap ? { trap: st.trap } : st.killer ? { killer: st.killer } : {}) })); continue; }
       results.push(rec(m, st.status, st.evidence ? { evidence: st.evidence } : st.trap ? { trap: st.trap } : st.killer ? { killer: st.killer } : {}));
+      // progress heartbeat: one line per judged mutant, so a job cancelled at the limit still shows how far it got and what each mutant cost
+      console.error(`progress: ${results.length} judged, ${queue.length} queued, ${m.file.split('/').pop()}:${m.line} ${st.status} at ${((Date.now() - t0) / 60000).toFixed(1)} min`);
       if (results.length % 5 === 0) save();
     }
   };

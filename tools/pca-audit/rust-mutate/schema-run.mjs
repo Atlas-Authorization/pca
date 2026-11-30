@@ -58,6 +58,8 @@ const checkUnreached = new Set(mine2.filter(unreachedOf).sort((a, b) => hash(a.n
 const isCheck = (m) => (unreachedOf(m) ? checkUnreached.has(m.name) : hash(m.name) % 8 === 0);
 const status = new Map(), runErrors = [], stat = { subset: 0, subsetCaught: 0, full: 0, decided: 0 };
 let sigkilled = 0, next = 0;
+// a SIGKILLed test line in the log, or the run's own process killed by SIGKILL that our timeout did not send (the OOM killer took the runner)
+const killed = (txt, r) => signals(txt).includes('SIGKILL') || (r.sig === 'SIGKILL' && !r.timedOut);
 async function decide(m, wi) {
   const sel = all.has(m.id) ? null : reach.sites[m.id] ?? [];
   const log = (k) => path.join(out, 'logs', `${m.id}-${k}.log`);
@@ -69,9 +71,10 @@ async function decide(m, wi) {
     const lim = Math.min(limitFull, Math.max(Number(opt('min-timeout', '60')), Number(opt('multiplier', '5')) * sel.reduce((a, i) => a + tests[i][2], 0)));
     sub = await run([...reuse, '-E', filterOf(sel.map((i) => tests[i]))], env, log('subset'), lim);
     const txt = fs.readFileSync(log('subset'), 'utf8');
+    // a cgroup OOM kill in the reaching-tests run counts even when the mutant is then decided by the full suite (the full run may not repeat it)
+    if (killed(txt, sub)) sigkilled++;
     if (sub.code !== 0 && !sub.timedOut && plainFail(txt)) {
       stat.subsetCaught++; status.set(m.name, 'caught');
-      if (signals(txt).includes('SIGKILL')) sigkilled++;
       return `caught (${sel.length} reaching test(s)) in ${sub.s.toFixed(0)}s`;
     }
   }
@@ -81,7 +84,7 @@ async function decide(m, wi) {
   const f = await run(reuse, env, log('full'), limitFull);
   const txt = fs.readFileSync(log('full'), 'utf8');
   const sig = signals(txt);
-  if (sig.includes('SIGKILL')) sigkilled++;
+  if (killed(txt, f)) sigkilled++;
   if (f.timedOut) status.set(m.name, 'timeout');
   else if (f.code === 0) status.set(m.name, 'missed');
   else {

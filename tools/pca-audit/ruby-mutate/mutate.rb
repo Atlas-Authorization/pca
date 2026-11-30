@@ -610,6 +610,10 @@ mutants.each do |m|
 end
 $stderr.puts "coverage selection: #{COV ? "#{SEL.size} mutant(s) run their covering units only, #{nocov + nocov_checked} reached by no unit (#{nocov_checked} confirmed by a full run), #{queue.size - SEL.size - nocov_checked} run in full" : 'off (no coverage data for this file)'}"
 t0 = Time.now
+# heartbeat (print only): every 60 s the elapsed time, mutants done / total and the slowest mutant so far (finished or still running)
+heartbeat = Time.now
+slowest = [0.0, nil]
+t0 = Time.now
 until queue.empty? && running.empty?
   while running.size < opts[:jobs] && (m = queue.shift)
     Oracle.hint = hints.dup
@@ -682,6 +686,12 @@ until queue.empty? && running.empty?
     break if pid
 
     now = Time.now
+    if now - heartbeat >= 60
+      heartbeat = now
+      cur = running.values.map { |rm, _rr, rt, _pp| [now - rt, rm] }.max_by(&:first)
+      sl = [slowest, cur].compact.max_by(&:first)
+      $stderr.puts "heartbeat: #{(now - t0).to_i}s #{results.size}/#{mutants.size} done, #{running.size} running, slowest #{sl[0].round}s#{sl[1] ? " (#{mutant_label(sl[1])} line #{sl[1].line}#{cur && sl[1].equal?(cur[1]) ? ', running' : ''})" : ''}"
+    end
     running.each do |cpid, (_m, _r, t, _pp)|
       next unless now - t > LIMIT + HARD_GRACE
 
@@ -698,6 +708,7 @@ until queue.empty? && running.empty?
     sleep 0.1
   end
   m, r, started, progpath = running.delete(pid)
+  slowest = [Time.now - started, m] if Time.now - started > slowest[0]
   out = r.read
   r.close
   last_test = (File.open(progpath, &:gets)&.chomp rescue nil)

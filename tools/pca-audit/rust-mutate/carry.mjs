@@ -14,7 +14,7 @@
 // this run's and the whole production source is unchanged (see mut-carry/lib.mjs mayCarry); `timeout` results always run again.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, spawn } from 'node:child_process';
 import { sha, normText, mayCarry, loadPool } from '../mut-carry/lib.mjs';
 
 const argv = process.argv.slice(2);
@@ -88,10 +88,14 @@ if (toRun.length) {
   const sel = [];
   const runNames = new Set(toRun.map((m) => m.name));
   for (const m of toRun) sel.push('-F', `^${esc(m.name)}$`);
-  // cargo-mutants 27 lets the StructField mutants (2 in this crate: `delete field .. from struct ..`) through ANY name filter, -F and
-  // -E alike. They run as extras (their outcomes are ignored unless they belong to this shard).
-  const filt = pool || names ? sel : [];
-  const quirk = all.filter((m) => m.genre === 'StructField').map((m) => m.name);
+  // cargo-mutants 27 lets every StructField mutant (`delete field .. from struct ..`, 150+ since 0.6) through ANY name filter, -F and
+  // -E alike (its visitor pushes them without the name check), but it does honour --file. So the run is limited to the files that
+  // hold a mutant to run (the extras are then only the StructField mutants of those files), and, below, stopped as soon as every
+  // wanted mutant has an outcome: the extras ran for hours in every fallback shard (run 46355736613). Their outcomes are ignored
+  // unless they belong to this shard.
+  const filt = pool || names ? [...sel, ...[...new Set(toRun.map((m) => m.file))].sort().flatMap((f) => ['-f', f])] : [];
+  const fileSet = new Set(toRun.map((m) => m.file));
+  const quirk = all.filter((m) => m.genre === 'StructField' && fileSet.has(m.file)).map((m) => m.name);
   if (pool || names) {
     const chk = spawnSync('cargo', [...base, '--list', '--json', ...filt], { encoding: 'utf8', maxBuffer: 1 << 29 });
     const got = JSON.parse(chk.stdout).map((m) => m.name).sort();
@@ -102,7 +106,19 @@ if (toRun.length) {
   const args = [...base, ...(pool || names ? filt : ['--shard', `${k0}/${of}`, '--sharding', 'round-robin']), ...extra, '--output', cmOut];
   // CARRY_ULIMIT_KB: address-space cap for the mutants' processes only (a runaway allocation must die alone); not for this driver
   const kb = process.env.CARRY_ULIMIT_KB;
-  rc = (kb ? spawnSync('bash', ['-c', `ulimit -v ${Number(kb)}; exec "$@"`, 'bash', 'cargo', ...args], { stdio: 'inherit' }) : spawnSync('cargo', args, { stdio: 'inherit' })).status ?? 1;
+  const outcomesFile = path.join(cmOut, 'mutants.out/outcomes.json');
+  const doneNames = () => { // cargo-mutants rewrites outcomes.json after every outcome
+    try { return new Set(JSON.parse(fs.readFileSync(outcomesFile, 'utf8')).outcomes.map((o) => o.scenario?.Mutant?.name).filter(Boolean)); } catch { return new Set(); }
+  };
+  rc = await new Promise((res) => {
+    const c = spawn('bash', ['-c', `${kb ? `ulimit -v ${Number(kb)}; ` : ''}exec "$@"`, 'bash', 'cargo', ...args], { stdio: 'inherit', detached: true });
+    let early = false;
+    const poll = (pool || names) && quirk.length ? setInterval(() => {
+      const d = doneNames();
+      if (!early && [...runNames].every((n) => d.has(n))) { early = true; console.error(`all ${runNames.size} wanted mutant(s) have an outcome: stopping cargo-mutants before the ${quirk.length} StructField extra(s) it cannot filter out`); try { process.kill(-c.pid, 'SIGKILL'); } catch {} }
+    }, 5000) : null;
+    c.on('exit', (code) => { if (poll) clearInterval(poll); try { process.kill(-c.pid, 'SIGKILL'); } catch {} res(early ? 0 : code ?? 1); });
+  });
   // 0 = all caught, 2 = some missed, 3 = some timed out (results); anything else is a tool failure
   if (![0, 2, 3].includes(rc)) { console.error(`::error::cargo-mutants exited ${rc}`); process.exit(1); }
   const oc = JSON.parse(fs.readFileSync(path.join(cmOut, 'mutants.out/outcomes.json'), 'utf8')).outcomes;
