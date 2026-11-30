@@ -18,3 +18,10 @@ describe('freshness never admits on a non-finite window', () => {
     expect(f(NOW / 1000 - 3600, { clockSkewMs: v }).ok).toBe(false);
   });
 });
+
+describe('a non-finite opts.now falls back to the real clock', () => {
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])('now of %s', (now) => {
+    const iat = Math.floor(Date.now() / 1000);
+    expect(f(iat, { now })).toEqual({ ok: true });
+  });
+});

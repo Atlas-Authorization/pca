@@ -452,3 +452,27 @@ describe('svidToHolder: unverified inputs and JWT-SVIDs', () => {
     is(thrown(() => svidToHolder(unbound, hk.publicKey, { acceptUnboundJwtHolder: false })), 'holder_binding_failed', bindMsg);
   });
 });
+
+describe('verifyJwtSvid clock option guards: exact code, message and boundary', () => {
+  const SUB = 'spiffe://example.org/workload/db';
+  const base = { trustDomain: 'example.org', audience: 'aud1' };
+  const mintFresh = async () => {
+    const { privateKey, publicKey } = await joseGen('ES256');
+    const token = await new SignJWT({ sub: SUB, aud: 'aud1', exp: Math.floor(Date.now() / 1000) + 600 }).setProtectedHeader({ alg: 'ES256' }).sign(privateKey);
+    return { token, publicKey };
+  };
+  it('an invalid currentDate is malformed_token with its message', async () => {
+    const { token, publicKey } = await mintFresh();
+    is(await athrown(() => verifyJwtSvid(token, { ...base, key: publicKey, currentDate: new Date(Number.NaN) })), 'malformed_token', 'verifyJwtSvid: currentDate must be a valid Date');
+  });
+  it('a negative or non-finite clockTolerance is malformed_token with its message', async () => {
+    const { token, publicKey } = await mintFresh();
+    for (const clockTolerance of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      is(await athrown(() => verifyJwtSvid(token, { ...base, key: publicKey, clockTolerance })), 'malformed_token', 'verifyJwtSvid: clockTolerance must be a finite number >= 0');
+    }
+  });
+  it('a clockTolerance of exactly 0 is accepted', async () => {
+    const { token, publicKey } = await mintFresh();
+    expect((await verifyJwtSvid(token, { ...base, key: publicKey, clockTolerance: 0 })).spiffeId.id).toBe(SUB);
+  });
+});

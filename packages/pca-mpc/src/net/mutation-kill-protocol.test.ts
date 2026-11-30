@@ -1025,3 +1025,32 @@ describe('scripted conditions the protocol cannot produce on its own', () => {
     }
   });
 });
+
+describe('abort deferral around the triple sacrifice', () => {
+  /** Run two parties and a trusted dealer on the in-memory mesh, recording every setDeferAborts(on) each party makes. */
+  async function deferTrace(dealerFault?: { keepCDelta?: bigint }): Promise<boolean[][]> {
+    const vs = [V(1, 1, 2), V(1, 2, 1)];
+    const net = new MemNet([0, 1, 2], 'sess', 20_000);
+    const seen: boolean[][] = [[], []];
+    for (const i of [0, 1]) {
+      const m = net.mesh(i);
+      const orig = m.setDeferAborts.bind(m);
+      m.setDeferAborts = (on: boolean): void => {
+        seen[i]!.push(on);
+        orig(on);
+      };
+    }
+    const runs = vs.map((v, i) =>
+      runParty({ id: i, n: 2, Q: 2, input: v, mesh: net.mesh(i) as unknown as never, offline: 'trusted-dealer', insecureTrustedDealer: true, sessionId: 'sess' }).catch((e) => e as NetAbort),
+    );
+    const d = runDealer({ insecureTrustedDealer: true, n: 2, Q: 2, mesh: net.mesh(2) as unknown as never, seed: 7n, fault: dealerFault }).catch(() => null);
+    await Promise.all([...runs, d]);
+    return seen;
+  }
+  it('an honest run defers abort claims while the sacrifice is opened, and stops deferring once it has passed', async () => {
+    expect(await deferTrace()).toEqual([[true, false], [true, false]]);
+  }, 60_000);
+  it('a failed sacrifice (even at the very first value) keeps deferring: the failure is reported first-hand', async () => {
+    expect(await deferTrace({ keepCDelta: 1n })).toEqual([[true], [true]]);
+  }, 60_000);
+});

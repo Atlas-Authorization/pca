@@ -23,6 +23,10 @@ describe('json profile and format guards', () => {
   it('refuses a value that is not JSON with the exact reason', () => {
     expect(jsonProfileError(new Date())).toBe('only JSON values are allowed');
   });
+  it('checks every element of an array, not only the first', () => {
+    expect(jsonProfileError([1, 1.5])).toBe('numbers must be safe integers (no floats, no -0)');
+    expect(jsonProfileError([1, 2])).toBeNull();
+  });
   it('a format must be a string, not something that prints like one', () => {
     expect(isFormat(['id:abc'])).toBe(false);
     expect(isFormat('id:abc')).toBe(true);
@@ -43,6 +47,7 @@ const cases: [string, unknown, string | null][] = [
   // min / max
   ['array of integers takes min', { type: 'array', items: 'integer', min: 1 }, null],
   ['array of strings refuses min', { type: 'array', items: 'string', min: 1 }, 'p: min must be a safe integer on an integer parameter'],
+  ['a string with integer items refuses min', { type: 'string', items: 'integer', min: 1 }, 'p: min must be a safe integer on an integer parameter'],
   ['array without items refuses max', { type: 'array', max: 1 }, 'p: max must be a safe integer on an integer parameter'],
   ['duration takes max', { type: 'duration', max: 5 }, null],
   ['min not an integer', { type: 'integer', min: 'x' }, 'p: min must be a safe integer on an integer parameter'],

@@ -17,7 +17,7 @@
  *  - `retry-after-timeout`: the commit lands but its answer is lost (the guard fails closed), and the retry is denied; and
  *    a retry on another instance while the first commit is still in flight: exactly one admitted.
  */
-import { fork } from 'node:child_process';
+import { fork, type ChildProcess } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -48,6 +48,7 @@ import {
 import { openDurableState } from '@atlasauth/pca/durable-state';
 import { runTest, overall, type Status, type TestReport } from './runner';
 import { pickExport } from './load';
+import { awaitRelease, whenReady } from './crash';
 import type { StoreAdapter } from './types';
 
 // ------------------------------------------------------------------------------------------------ adapter interface
@@ -386,6 +387,8 @@ export interface PcaStateWorkerConfig {
   counter?: number;
   rounds?: number;
   origin?: number;
+  /** race: the worker sends `{ ready: true }` once its handles are open and takes `origin` from the parent's `{ origin }` reply. */
+  gate?: boolean;
   roundMs?: number;
   copies: number;
   instances: number;
@@ -398,11 +401,21 @@ interface WorkerLine {
   errors: number;
 }
 
-async function runWorker(o: PcaStateOptions, cfg: Omit<PcaStateWorkerConfig, 'module' | 'options'>): Promise<{ admitted: number; replays: number; signal: string | null; lines: WorkerLine[] }> {
+type WorkerResult = { admitted: number; replays: number; signal: string | null; lines: WorkerLine[] };
+
+function startWorker(o: PcaStateOptions, cfg: Omit<PcaStateWorkerConfig, 'module' | 'options'>): { ch: ChildProcess; done: Promise<WorkerResult> } {
   const full: PcaStateWorkerConfig = { module: o.module!, options: o.moduleOptions ?? {}, ...cfg };
   const ch = fork(o.workerPath ?? join(__dirname, 'pca-state-worker.js'), [JSON.stringify(full)], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
-  const signal = await new Promise<string | null>((res) => ch.on('exit', (_c, s) => res(s)));
-  const lines = existsSync(cfg.out) ? readFileSync(cfg.out, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as WorkerLine) : [];
+  const exited = new Promise<string | null>((res) => ch.on('exit', (_c, s) => res(s)));
+  return { ch, done: exited.then((signal) => collect(cfg.out, signal)) };
+}
+
+async function runWorker(o: PcaStateOptions, cfg: Omit<PcaStateWorkerConfig, 'module' | 'options'>): Promise<WorkerResult> {
+  return startWorker(o, cfg).done;
+}
+
+function collect(out: string, signal: string | null): WorkerResult {
+  const lines = existsSync(out) ? readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as WorkerLine) : [];
   return { admitted: lines.reduce((n, l) => n + l.admitted, 0), replays: lines.reduce((n, l) => n + l.replays, 0), signal, lines };
 }
 
@@ -414,12 +427,14 @@ async function processes(a: PcaStateAdapter, o: PcaStateOptions & Required<Pick<
   const fxFile = join(dir, 'fixture.json');
   writeFileSync(fxFile, JSON.stringify(fx));
   const roundMs = 150;
-  const origin = Date.now() + 1500; // time for every process to start and open its handles
-  const outs = await Promise.all(
-    Array.from({ length: o.processes }, (_, p) =>
-      runWorker(o, { mode: 'race', fixture: fxFile, out: join(dir, `p${p}.jsonl`), rounds: o.rounds, origin, roundMs, copies: o.copies, instances: 2 }),
-    ),
+  const started = Array.from({ length: o.processes }, (_, p) =>
+    startWorker(o, { mode: 'race', fixture: fxFile, out: join(dir, `p${p}.jsonl`), rounds: o.rounds, gate: true, roundMs, copies: o.copies, instances: 2 }),
   );
+  // round 0 starts when every worker has opened its handles (a worker that died first is counted below as not finished)
+  const ready = await Promise.all(started.map((w) => whenReady(w.ch)));
+  const origin = Date.now();
+  started.forEach((w, i) => ready[i] && w.ch.send({ origin }));
+  const outs = await Promise.all(started.map((w) => w.done));
   const admitted = Array.from({ length: o.rounds }, (_, r) => outs.reduce((n, w) => n + w.lines.filter((l) => l.counter === r + 1).reduce((m, l) => m + l.admitted, 0), 0));
   const errors = outs.reduce((n, w) => n + w.lines.reduce((m, l) => m + l.errors, 0), 0);
   const crashed = outs.filter((w) => w.signal !== null || w.lines.length !== o.rounds).length;
@@ -432,6 +447,7 @@ export async function pcaStateWorkerMain(cfg: PcaStateWorkerConfig): Promise<voi
   const a = await loadPcaStateAdapter(cfg.module, cfg.options);
   const fx = JSON.parse(readFileSync(cfg.fixture, 'utf8')) as PcaStateFixture;
   const hs = await Promise.all(Array.from({ length: cfg.instances }, () => a.open()));
+  const origin = cfg.gate ? (await awaitRelease<{ origin: number }>()).origin : cfg.origin;
   const guards = hs.map((h) => pcaStateGuard(fx, h.store, { multiInstance: cfg.instances > 1 || cfg.mode === 'race' }));
   const record = (counter: number, rs: Outcome[]): void =>
     appendFileSync(cfg.out, `${JSON.stringify({ counter, admitted: rs.filter((x) => x === 'admitted').length, replays: rs.filter((x) => x === 'replay').length, errors: rs.filter((x) => x === 'error').length })}\n`);
@@ -445,7 +461,7 @@ export async function pcaStateWorkerMain(cfg: PcaStateWorkerConfig): Promise<voi
   const rounds = cfg.rounds ?? 1;
   for (let r = 0; r < rounds; r++) {
     const counter = cfg.counter ?? r + 1;
-    const at = (cfg.origin ?? Date.now()) + r * (cfg.roundMs ?? 0);
+    const at = (origin ?? Date.now()) + r * (cfg.roundMs ?? 0);
     while (Date.now() < at) await new Promise((res) => setTimeout(res, Math.min(5, at - Date.now())));
     const rs = await Promise.all(Array.from({ length: cfg.copies }, (_, i) => guards[i % guards.length]!(call(fx, counter))));
     record(counter, rs.map(outcomeOf));

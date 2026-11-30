@@ -14,3 +14,17 @@ describe('duplicate-only JSON check', () => {
     expect(parseNoDuplicates('{"x":8.0,"y":1e3,"z":-0.5e-9}')).toEqual({ x: 8, y: 1000, z: -5e-10 });
   });
 });
+
+describe('duplicate-only JSON check: string scanning and key positions', () => {
+  it('an escaped quote does not end a string: a key containing one is compared whole', () => {
+    expect(duplicateKey('{"a\\"b":1,"a\\"b":2}')).toBe('a"b');
+    expect(duplicateKey('{"a\\"b":1,"a":2}')).toBeUndefined();
+  });
+  it('an unterminated string is not a key and ends the scan without a result', () => {
+    expect(duplicateKey('["abc')).toBeUndefined();
+  });
+  it('only a string after "{" or "," is a member name: a string straight after a closing brace is not', () => {
+    expect(duplicateKey('{"a":{}"a":1}')).toBeUndefined();
+    expect(duplicateKey('{"a":{},"a":1}')).toBe('a');
+  });
+});

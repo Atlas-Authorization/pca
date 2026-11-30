@@ -77,6 +77,11 @@ describe('payment constraints never admit on a non-finite amount, count or clock
   it.each(BAD)('amount_range with an amount of %s', (amount) => {
     expect(check({ type: 'payment.amount_range', currency: 'USD', max: 1000 }, closed(amount))).not.toEqual([]);
   });
+  it('amount_range reports a non-finite amount with its own message', () => {
+    expect(check({ type: 'payment.amount_range', currency: 'USD', max: 1000 }, closed(Number.NaN))).toContain('amount NaN is not finite');
+    expect(check({ type: 'payment.amount_range', currency: 'USD', max: 1000 }, closed(Number.POSITIVE_INFINITY))).toContain('amount Infinity is not finite');
+    expect(check({ type: 'payment.amount_range', currency: 'USD', max: 1000 }, closed(10))).toEqual([]);
+  });
   // pre-fix: `amount < min` and `amount > max` were both false for a NaN bound
   it('amount_range with a NaN min or max', () => {
     expect(check({ type: 'payment.amount_range', currency: 'USD', max: 1000, min: Number.NaN }, closed(10))).not.toEqual([]);

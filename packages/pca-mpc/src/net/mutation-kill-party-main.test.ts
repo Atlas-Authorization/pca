@@ -274,3 +274,84 @@ describe('OT roles', () => {
   });
 });
 
+
+/**
+ * Run the entry point with its stdin attached: write each chunk, then optionally close stdin. Nothing is written before the child
+ * reports it is listening, and a chunk is written only after the child has acknowledged the previous one (a preload script acks on stderr from the same `data` emit that feeds the program's own reader),
+ * so chunk boundaries are driven by what the child has consumed, never by elapsed time.
+ */
+function runWithStdin(args: string[], chunks: string[], closeStdin: boolean): Promise<{ code: number | null; verdict: any; stdout: string }> { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const ackJs = join(work, 'stdin-ack.js');
+  writeFileSync(ackJs, `process.stdin.on('data', () => process.stderr.write('ack\\n'));\n`);
+  return new Promise((res) => {
+    const child = spawn(process.execPath, [mainJs, ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, NODE_OPTIONS: `--require ${ackJs}`, PCA_MPC_UNSAFE_TEST_HOOKS: undefined } });
+    let so = '';
+    let acks = 0;
+    let gone = false;
+    const waiters: Array<() => void> = [];
+    const wake = (): void => waiters.splice(0).forEach((w) => w());
+    child.stdout.on('data', (d) => {
+      so += d;
+      if (so.includes('"listening"')) wake();
+    });
+    child.stderr.on('data', (d) => {
+      acks += String(d).split('ack\n').length - 1;
+      wake();
+    });
+    child.stdin.on('error', () => undefined);
+    const killer = setTimeout(() => child.kill('SIGKILL'), T(30_000));
+    child.on('close', (code) => {
+      clearTimeout(killer);
+      gone = true;
+      wake();
+      const last = so.split('\n').filter(Boolean).pop();
+      let verdict = null;
+      try {
+        verdict = last ? JSON.parse(last) : null;
+      } catch {
+        /* leave null */
+      }
+      res({ code, verdict, stdout: so });
+    });
+    const until = (ok: () => boolean): Promise<void> =>
+      new Promise((r) => {
+        const check = (): void => (ok() || gone ? r() : void waiters.push(check));
+        check();
+      });
+    void (async () => {
+      // the program attaches its stdin reader in the same tick that prints its status line: nothing may be written before that
+      await until(() => so.includes('"listening"'));
+      for (const [i, text] of chunks.entries()) {
+        child.stdin.write(text);
+        await until(() => acks >= i + 1);
+      }
+      if (closeStdin) child.stdin.end();
+    })();
+  });
+}
+
+describe('the bind-first port map is read from stdin (one newline-terminated line)', () => {
+  it('a line that arrives in two pieces is read whole, and only up to its newline', async () => {
+    const cfg = await soloCfg({ bindFirst: true });
+    const r = await runWithStdin([cfg], ['{"ports"', ':{}}\nthis is not part of the map\n'], false);
+    expect(r.stdout.split('\n')[0]).toMatch(/^\{"listening":\d+,"id":0\}$/);
+    expect(r.verdict.ok).toBe(true);
+    expect(r.code).toBe(0);
+  }, T(60_000));
+  it('an empty first line is the map (and a bad one), not a reason to keep waiting for the stream to end', async () => {
+    const cfg = await soloCfg({ bindFirst: true });
+    const r = await runWithStdin([cfg], ['\n'], true);
+    expect(r.verdict.ok).toBe(false);
+    expect(r.verdict.error.kind).toBe('local');
+    expect(r.verdict.error.message).not.toContain('stdin closed');
+    expect(r.code).toBe(3);
+  }, T(60_000));
+  it('stdin closing before any map arrives is a local error with that reason', async () => {
+    const cfg = await soloCfg({ bindFirst: true });
+    const r = await runWithStdin([cfg], [], true);
+    expect(r.verdict.ok).toBe(false);
+    expect(r.verdict.error.kind).toBe('local');
+    expect(r.verdict.error.message).toContain('stdin closed before the port map arrived');
+    expect(r.code).toBe(3);
+  }, T(60_000));
+});

@@ -174,6 +174,15 @@ describe('minimalFlip probe budget', () => {
   });
 });
 
+describe('minimalFlip probe budget with one non-finite history stamp', () => {
+  const policy: PolicyInput = { predicates: [refund(500)] };
+  const big = { verb: 'stripe.refund', resource: '/acct/1', params: { amount: 900 } };
+  it('refuses and reports the whole history, even when other stamps are finite', () => {
+    const r = minimalFlip(policy, big, { ...who, probe: { limit: 5, windowSecs: 60, history: [99_000, Number.NaN], now: 100_000 } });
+    expect(r).toEqual({ current: 'deny', repairs: [], repairExists: false, refused: 'probe budget exhausted', probe: { history: [99_000, Number.NaN] } });
+  });
+});
+
 describe('minimalFlip schema lookup and resources', () => {
   it('uses the shape of the action verb, not the first shape', () => {
     const other: VerbShape = { verb: 'other', params: { zzz: { type: 'integer' } } };

@@ -150,12 +150,24 @@ module Oracle
 
       seen[path] = true
       # only top-level (or directly in the outer module) requires are load-order edges: an indented one sits in a method body
-      # (actions.rb requires actions_confirmation lazily, and the confirmation file needs actions first: a false cycle)
-      src.call(path).scan(/^ {0,2}require_relative '([^']+)'/).flatten.each do |rel|
-        dep = File.expand_path("#{rel}.rb", File.dirname(path))
-        visit.call(dep) if universe.include?(dep)
+      # (actions.rb requires actions_confirmation lazily, and the confirmation file needs actions first: a false cycle).
+      # A column-0 require after the outer module's closing `end` runs after the whole body on a real load (policy_bridge.rb
+      # requires policy_bridge_cel there, and the cel file calls PolicyBridge.full at load): it is evaluated after the file.
+      # NOT `text`: that is apply's parameter, which `src` returns for the target, so assigning it here replaced the mutated (or
+      # baseline) source with the last file visited and the target file was never evaluated (every non-library baseline failed)
+      body = src.call(path)
+      body_end = body.index(/^end\b/) || body.length
+      before, after = [], []
+      body.to_enum(:scan, /^ {0,2}require_relative '([^']+)'/).each do
+        md = Regexp.last_match
+        dep = File.expand_path("#{md[1]}.rb", File.dirname(path))
+        next unless universe.include?(dep)
+
+        (md.begin(0) > body_end && md[0].start_with?('require') ? after : before) << dep
       end
+      before.each { |dep| visit.call(dep) }
       ordered << path
+      after.each { |dep| visit.call(dep) }
     end
     exts.each { |path| visit.call(path) }
     n_ext = ordered.length
@@ -324,19 +336,41 @@ module Oracle
   def verdict(name)
     return nil if timed(name) { yield }
 
+    warn "  #{name}: returned false" if $mn_verbose # an unmutated run (baseline / order probe) must say why a test failed
     :fail
   rescue Deadline
     Oracle.instance_variable_set(:@deadline_hit, true)
     :deadline
-  rescue StandardError
+  rescue StandardError => e
+    warn "  #{name}: #{e.class}: #{e.message.to_s[0, 800]}\n    #{Array(e.backtrace).first(8).join("\n    ")}" if $mn_verbose
     :fail
-  rescue SystemStackError, NoMemoryError
+  rescue SystemStackError, NoMemoryError => e
+    warn "  #{name}: #{e.class}: #{e.message.to_s[0, 300]}" if $mn_verbose
     :stack
   end
 
   def kill!(name)
     Oracle.instance_variable_set(:@killer, name)
     false
+  end
+
+  # The corpus stages after the kill tests (names are the units a mutant's selected tests may name, see Oracle.only).
+  def stage_list
+    [['stage:core_vectors', -> { check_vectors(Corpus.core, 'core') }],
+     ['stage:core_prims', -> { Corpus.prim_failures(Corpus.core).empty? }],
+     ['stage:core_snapshot', -> { check_snapshot_prims(Corpus.core, 'core') }],
+     ['stage:inputs', -> { check_inputs }],
+     ['stage:adv_vectors', -> { check_vectors(Corpus.adv, 'adv') }],
+     ['stage:adv_snapshot', -> { check_snapshot_prims(Corpus.adv, 'adv') }]]
+  end
+
+  # every unit the oracle runs, in order: [name, callable] (coverage.rb records which library lines each executes)
+  def units = @tests + stage_list
+
+  # Per-test selection (mutate.rb, from the coverage job's data): a Set of the names of the tests and stages to run, nil for all.
+  # A mutant is judged by the tests that execute its line; the others cannot see it.
+  class << self
+    attr_accessor :only
   end
 
   def run
@@ -353,6 +387,8 @@ module Oracle
       end
       return true
     end
+    only = Oracle.only
+    tests = tests.select { |n, _| only.include?(n) } if only
     if (h = Oracle.hint) && !h.empty?
       front = h.filter_map { |n| tests.find { |t| t[0] == n } }
       tests = front + (tests - front)
@@ -362,12 +398,8 @@ module Oracle
     end
     # every other conformance table (merkle, params_digest, threshold_share/set, signer_set_hash, chain_pin, pq_artifact,
     # malformed, depth): conformance.rb checks them, so the oracle must too
-    stages = [['stage:core_vectors', -> { check_vectors(Corpus.core, 'core') }],
-              ['stage:core_prims', -> { Corpus.prim_failures(Corpus.core).empty? }],
-              ['stage:core_snapshot', -> { check_snapshot_prims(Corpus.core, 'core') }],
-              ['stage:inputs', -> { check_inputs }],
-              ['stage:adv_vectors', -> { check_vectors(Corpus.adv, 'adv') }],
-              ['stage:adv_snapshot', -> { check_snapshot_prims(Corpus.adv, 'adv') }]]
+    stages = stage_list
+    stages = stages.select { |n, _| only.include?(n) } if only
     stages.each { |name, fn| return kill!(name) if verdict(name) { fn.call } }
     true
   end

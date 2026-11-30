@@ -4,12 +4,15 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@types/node': 22.20.1
+
 importers:
 
   .:
     devDependencies:
       '@types/node':
-        specifier: ^22.9.0
+        specifier: 22.20.1
         version: 22.20.1
       js-yaml:
         specifier: ^4.1.0
@@ -31,7 +34,7 @@ importers:
         version: link:../../packages/pca-a2a
     devDependencies:
       '@types/node':
-        specifier: ^22.0.0
+        specifier: 22.20.1
         version: 22.20.1
       tsx:
         specifier: ^4.19.2
@@ -47,7 +50,7 @@ importers:
         version: link:../../packages/pca
     devDependencies:
       '@types/node':
-        specifier: ^22.0.0
+        specifier: 22.20.1
         version: 22.20.1
       tsx:
         specifier: ^4.19.2
@@ -63,7 +66,7 @@ importers:
         version: link:../../packages/pca
     devDependencies:
       '@types/node':
-        specifier: ^22.0.0
+        specifier: 22.20.1
         version: 22.20.1
       tsx:
         specifier: ^4.19.2
@@ -88,7 +91,7 @@ importers:
         version: link:../../packages/pca
     devDependencies:
       '@types/node':
-        specifier: ^22.0.0
+        specifier: 22.20.1
         version: 22.20.1
       tsx:
         specifier: ^4.19.2
@@ -107,7 +110,7 @@ importers:
         version: link:../../packages/pca-grants
     devDependencies:
       '@types/node':
-        specifier: ^22.0.0
+        specifier: 22.20.1
         version: 22.20.1
       tsx:
         specifier: ^4.19.2
@@ -141,7 +144,7 @@ importers:
         version: link:../../packages/pca-sandbox
     devDependencies:
       '@types/node':
-        specifier: ^22.0.0
+        specifier: 22.20.1
         version: 22.20.1
       tsx:
         specifier: ^4.19.2
@@ -160,7 +163,7 @@ importers:
         version: link:../../packages/pca-payments
     devDependencies:
       '@types/node':
-        specifier: ^22.0.0
+        specifier: 22.20.1
         version: 22.20.1
       tsx:
         specifier: ^4.19.2
@@ -185,7 +188,7 @@ importers:
         specifier: ^5.0.0
         version: 5.0.6
       '@types/node':
-        specifier: ^22.0.0
+        specifier: 22.20.1
         version: 22.20.1
       tsx:
         specifier: ^4.19.2
@@ -205,7 +208,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca:
     dependencies:
@@ -261,7 +264,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-a2a:
     dependencies:
@@ -280,7 +283,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-abe:
     dependencies:
@@ -302,7 +305,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-acp:
     dependencies:
@@ -318,7 +321,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-actions:
     dependencies:
@@ -346,7 +349,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-agent:
     dependencies:
@@ -359,7 +362,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-agentcard:
     dependencies:
@@ -375,7 +378,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-aggsig:
     dependencies:
@@ -397,7 +400,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-ai-sdk:
     dependencies:
@@ -413,7 +416,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-analyzer:
     dependencies:
@@ -429,7 +432,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-anthropic:
     dependencies:
@@ -445,7 +448,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-ap2:
     dependencies:
@@ -464,7 +467,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-attest-eat:
     dependencies:
@@ -486,7 +489,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-authzen:
     dependencies:
@@ -502,7 +505,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-bbs:
     dependencies:
@@ -524,7 +527,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-ciba:
     dependencies:
@@ -540,7 +543,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-cli:
     dependencies:
@@ -559,7 +562,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-compliance:
     dependencies:
@@ -572,7 +575,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-conformance:
     dependencies:
@@ -585,7 +588,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-connect:
     dependencies:
@@ -601,7 +604,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-connectors:
     dependencies:
@@ -617,7 +620,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-control-evals:
     dependencies:
@@ -630,7 +633,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-dataflow:
     dependencies:
@@ -643,7 +646,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-doctor:
     dependencies:
@@ -659,7 +662,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-dpop:
     dependencies:
@@ -675,7 +678,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-erc7715:
     dependencies:
@@ -684,7 +687,7 @@ importers:
         version: link:../pca
     devDependencies:
       '@types/node':
-        specifier: ^22.9.0
+        specifier: 22.20.1
         version: 22.20.1
       typescript:
         specifier: ^5.6.3
@@ -707,7 +710,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-evidence:
     dependencies:
@@ -728,7 +731,7 @@ importers:
         version: link:../pca-webauthn
     devDependencies:
       '@types/node':
-        specifier: ^22.9.0
+        specifier: 22.20.1
         version: 22.20.1
       typescript:
         specifier: ^5.6.3
@@ -748,7 +751,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-express:
     dependencies:
@@ -767,7 +770,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-fastify:
     dependencies:
@@ -786,7 +789,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-fetch:
     dependencies:
@@ -802,7 +805,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-fhe:
     dependencies:
@@ -821,7 +824,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-fndsa:
     dependencies:
@@ -834,7 +837,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-fndsa-wasm:
     devDependencies:
@@ -843,7 +846,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-gateway:
     dependencies:
@@ -868,7 +871,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-gnap:
     dependencies:
@@ -884,7 +887,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-goal:
     dependencies:
@@ -909,7 +912,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-grants:
     dependencies:
@@ -922,7 +925,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-harness:
     dependencies:
@@ -935,7 +938,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-hono:
     dependencies:
@@ -954,7 +957,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-idjag:
     dependencies:
@@ -973,7 +976,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-intent:
     dependencies:
@@ -989,7 +992,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-invariants:
     dependencies:
@@ -1005,7 +1008,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-langchain:
     dependencies:
@@ -1021,7 +1024,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-less-wasm:
     devDependencies:
@@ -1030,7 +1033,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-llamaindex:
     dependencies:
@@ -1046,7 +1049,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-mastra:
     dependencies:
@@ -1062,7 +1065,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-mcp:
     dependencies:
@@ -1081,7 +1084,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-mcp-rs:
     dependencies:
@@ -1094,7 +1097,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-mpc:
     dependencies:
@@ -1119,7 +1122,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-mpc-lwe-ot-wasm:
     devDependencies:
@@ -1131,7 +1134,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-mpc-wasm:
     devDependencies:
@@ -1146,7 +1149,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-next:
     dependencies:
@@ -1155,7 +1158,7 @@ importers:
         version: link:../pca
       next:
         specifier: ^14 || ^15
-        version: 15.5.25(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.13.4)(babel-plugin-react-compiler@1.0.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(sass@1.104.1)
+        version: 15.5.25(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@22.20.1)(babel-plugin-react-compiler@1.0.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(sass@1.104.1)
     devDependencies:
       '@atlasauth/pca-testing':
         specifier: workspace:*
@@ -1165,7 +1168,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-notary:
     dependencies:
@@ -1178,7 +1181,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-oauth:
     dependencies:
@@ -1191,7 +1194,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-oidc:
     dependencies:
@@ -1207,7 +1210,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-openai:
     dependencies:
@@ -1223,7 +1226,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-openai-agents:
     dependencies:
@@ -1239,7 +1242,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-oprf:
     dependencies:
@@ -1261,7 +1264,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-otel:
     dependencies:
@@ -1277,7 +1280,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-payments:
     dependencies:
@@ -1290,7 +1293,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-policy-bridge:
     dependencies:
@@ -1303,7 +1306,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-policy-ci:
     dependencies:
@@ -1322,7 +1325,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-pq-threshold:
     dependencies:
@@ -1338,7 +1341,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-rag:
     dependencies:
@@ -1354,7 +1357,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-ratchet:
     dependencies:
@@ -1376,7 +1379,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-revoke:
     dependencies:
@@ -1389,7 +1392,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-rotate:
     dependencies:
@@ -1402,7 +1405,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-sandbox:
     dependencies:
@@ -1411,7 +1414,7 @@ importers:
         version: link:../pca
     devDependencies:
       '@types/node':
-        specifier: ^22.9.0
+        specifier: 22.20.1
         version: 22.20.1
       typescript:
         specifier: ^5.6.3
@@ -1431,7 +1434,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-scim:
     dependencies:
@@ -1444,7 +1447,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-scitt:
     dependencies:
@@ -1457,7 +1460,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-sdjwt:
     dependencies:
@@ -1473,7 +1476,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-siem:
     dependencies:
@@ -1486,7 +1489,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-signals:
     dependencies:
@@ -1502,7 +1505,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-site:
     dependencies:
@@ -1521,7 +1524,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-spiffe:
     dependencies:
@@ -1540,7 +1543,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-store-conformance:
     dependencies:
@@ -1559,7 +1562,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-testing:
     dependencies:
@@ -1572,7 +1575,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-txn-tokens:
     dependencies:
@@ -1588,7 +1591,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-vc:
     dependencies:
@@ -1604,7 +1607,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-vdf:
     dependencies:
@@ -1623,7 +1626,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-vercel-ai:
     dependencies:
@@ -1639,7 +1642,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-verified-core:
     dependencies:
@@ -1658,7 +1661,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-wallet:
     dependencies:
@@ -1673,7 +1676,7 @@ importers:
         version: link:../pca-webauthn
     devDependencies:
       '@types/node':
-        specifier: ^22.9.0
+        specifier: 22.20.1
         version: 22.20.1
       typescript:
         specifier: ^5.6.3
@@ -1699,7 +1702,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
   packages/pca-webbotauth:
     dependencies:
@@ -1712,7 +1715,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^2.1.4
-        version: 2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
+        version: 2.1.9(@types/node@22.20.1)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@22.20.1)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0)
 
 packages:
 
@@ -2464,7 +2467,7 @@ packages:
     resolution: {integrity: sha512-ImOBgpl/sJTFp8naeSkNu4S0Sf8F8pxv3/CUx+LoBAdQvCVqFz6rSB2A/oZYsJge3+yphbEDxEkfaRNYq1OU0A==}
     engines: {node: '>=23.5.0 || ^22.13.0 || ^20.17.0'}
     peerDependencies:
-      '@types/node': '>=18'
+      '@types/node': 22.20.1
     peerDependenciesMeta:
       '@types/node':
         optional: true
@@ -2473,7 +2476,7 @@ packages:
     resolution: {integrity: sha512-M5fB67y7jPObI45vhD82RskWwCSm0scOvenV/I6K8tIi2gfr9DXqQqJ+iw+Wi6SgapikdOiJibYzz1gW47fsDg==}
     engines: {node: '>=23.5.0 || ^22.13.0 || ^20.17.0'}
     peerDependencies:
-      '@types/node': '>=18'
+      '@types/node': 22.20.1
     peerDependenciesMeta:
       '@types/node':
         optional: true
@@ -2486,7 +2489,7 @@ packages:
     resolution: {integrity: sha512-2rnHX8RPo4glJYqnFc/v3nQeIhDcjyRRyaT7MGcfL/8xv/8K03SXYoA2tX06WVSKywWOE/ncbG3dtuzLjR5TCQ==}
     engines: {node: '>=23.5.0 || ^22.13.0 || ^20.17.0'}
     peerDependencies:
-      '@types/node': '>=18'
+      '@types/node': 22.20.1
     peerDependenciesMeta:
       '@types/node':
         optional: true
@@ -3018,14 +3021,8 @@ packages:
   '@types/node-fetch@2.6.13':
     resolution: {integrity: sha512-QGpRVpzSaUs30JBSGPjOg4Uveu384erbHBoT1zeONvyCfwQxIkUshLAOqN/k9EjGviPRmWTTe6aH2qySWKTVSw==}
 
-  '@types/node@18.19.130':
-    resolution: {integrity: sha512-GRaXQx6jGfL8sKfaIDD6OupbIHBr9jv7Jnaml9tB7l4v068PAOXqfcujMMo5PhbIs6ggR1XODELqahT2R8v0fg==}
-
   '@types/node@22.20.1':
     resolution: {integrity: sha512-EANqOCF9QFyra+4pfxUcX9STKJpCLjMbObVzljIJomAWSnuSIEAvyzEU53GaajbXJEgdh0iEcPL+DGvpUd4k1Q==}
-
-  '@types/node@24.13.4':
-    resolution: {integrity: sha512-YJ7EqCstVTzIr0fMr7qul/977en+pQHrfmuKIo6Zr9i75Be21dr3MovcfvGtyvi2HAUrRerWps5sMO9I7WaxDw==}
 
   '@types/qs@6.15.1':
     resolution: {integrity: sha512-GZHUBZR9hckSUhrxmp1nG6NwdpM9fCunJwyThLW1X3AyHgd9IlHb6VANpQQqDr2o/qQp6McZ3y/IA2rVzKzSbw==}
@@ -4639,14 +4636,8 @@ packages:
   underscore@1.13.6:
     resolution: {integrity: sha512-+A5Sja4HP1M08MaXya7p5LvjuM7K6q/2EaC0+iovj/wOcMsTzMvDFbasi/oSapiwOlt252IqsKqPjCl7huKS0A==}
 
-  undici-types@5.26.5:
-    resolution: {integrity: sha512-JlCMO+ehdEIKqlFxk6IfVoAUVmgz7cU7zD/h9XZ0qzeosSHmUJVOzSQvvYSYWXkFXC+IfLKSIffhv0sVZup6pA==}
-
   undici-types@6.21.0:
     resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
-
-  undici-types@7.18.2:
-    resolution: {integrity: sha512-AsuCzffGHJybSaRrmr5eHr81mwJU3kjw6M+uprWvCXiNeN9SOGwQ3Jn8jb8m3Z6izVgknn1R0FTCEAP2QrLY/w==}
 
   undici@5.29.0:
     resolution: {integrity: sha512-raqeBD6NQK4SkWhQzeYKd1KmIG6dllBOTt55Rmkt4HtI9mwdWtJljnrXjAFUBLTSN67HWrOIZ3EPF4kjUw80Bg==}
@@ -4682,7 +4673,7 @@ packages:
     engines: {node: ^18.0.0 || >=20.0.0}
     hasBin: true
     peerDependencies:
-      '@types/node': ^18.0.0 || >=20.0.0
+      '@types/node': 22.20.1
       less: '*'
       lightningcss: ^1.21.0
       sass: '*'
@@ -4714,7 +4705,7 @@ packages:
     hasBin: true
     peerDependencies:
       '@edge-runtime/vm': '*'
-      '@types/node': ^18.0.0 || >=20.0.0
+      '@types/node': 22.20.1
       '@vitest/browser': 2.1.9
       '@vitest/ui': 2.1.9
       happy-dom: '*'
@@ -5403,14 +5394,6 @@ snapshots:
       '@types/node': 22.20.1
     optional: true
 
-  '@inquirer/confirm@6.3.3(@types/node@24.13.4)':
-    dependencies:
-      '@inquirer/core': 12.0.4(@types/node@24.13.4)
-      '@inquirer/type': 4.2.0(@types/node@24.13.4)
-    optionalDependencies:
-      '@types/node': 24.13.4
-    optional: true
-
   '@inquirer/core@12.0.4(@types/node@22.20.1)':
     dependencies:
       '@inquirer/ansi': 2.0.9
@@ -5424,30 +5407,12 @@ snapshots:
       '@types/node': 22.20.1
     optional: true
 
-  '@inquirer/core@12.0.4(@types/node@24.13.4)':
-    dependencies:
-      '@inquirer/ansi': 2.0.9
-      '@inquirer/figures': 2.0.9
-      '@inquirer/type': 4.2.0(@types/node@24.13.4)
-      cli-width: 4.1.0
-      fast-wrap-ansi: 0.2.2
-      mute-stream: 3.0.0
-      signal-exit: 4.1.0
-    optionalDependencies:
-      '@types/node': 24.13.4
-    optional: true
-
   '@inquirer/figures@2.0.9':
     optional: true
 
   '@inquirer/type@4.2.0(@types/node@22.20.1)':
     optionalDependencies:
       '@types/node': 22.20.1
-    optional: true
-
-  '@inquirer/type@4.2.0(@types/node@24.13.4)':
-    optionalDependencies:
-      '@types/node': 24.13.4
     optional: true
 
   '@ioredis/commands@1.10.0': {}
@@ -5949,18 +5914,9 @@ snapshots:
       '@types/node': 22.20.1
       form-data: 4.0.6
 
-  '@types/node@18.19.130':
-    dependencies:
-      undici-types: 5.26.5
-
   '@types/node@22.20.1':
     dependencies:
       undici-types: 6.21.0
-
-  '@types/node@24.13.4':
-    dependencies:
-      undici-types: 7.18.2
-    optional: true
 
   '@types/qs@6.15.1': {}
 
@@ -6005,15 +5961,6 @@ snapshots:
       magic-string: 0.30.21
     optionalDependencies:
       msw: 2.15.0(@types/node@22.20.1)(typescript@5.9.3)
-      vite: 5.4.21(@types/node@22.20.1)(less@4.9.1)(lightningcss@1.33.0)(sass@1.104.1)(terser@5.49.0)
-
-  '@vitest/mocker@2.1.9(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(vite@5.4.21(@types/node@22.20.1)(less@4.9.1)(lightningcss@1.33.0)(sass@1.104.1)(terser@5.49.0))':
-    dependencies:
-      '@vitest/spy': 2.1.9
-      estree-walker: 3.0.3
-      magic-string: 0.30.21
-    optionalDependencies:
-      msw: 2.15.0(@types/node@24.13.4)(typescript@5.9.3)
       vite: 5.4.21(@types/node@22.20.1)(less@4.9.1)(lightningcss@1.33.0)(sass@1.104.1)(terser@5.49.0)
 
   '@vitest/pretty-format@2.1.9':
@@ -7070,32 +7017,6 @@ snapshots:
       - '@types/node'
     optional: true
 
-  msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3):
-    dependencies:
-      '@inquirer/confirm': 6.3.3(@types/node@24.13.4)
-      '@mswjs/interceptors': 0.41.9
-      '@open-draft/deferred-promise': 3.0.0
-      '@types/statuses': 2.0.6
-      cookie: 1.1.1
-      graphql: 16.14.2
-      headers-polyfill: 5.0.1
-      is-node-process: 1.2.0
-      outvariant: 1.4.3
-      path-to-regexp: 6.3.0
-      picocolors: 1.1.1
-      rettime: 0.11.12
-      statuses: 2.0.2
-      strict-event-emitter: 0.5.1
-      tough-cookie: 6.0.2
-      type-fest: 5.9.0
-      until-async: 3.0.2
-      yargs: 17.7.3
-    optionalDependencies:
-      typescript: 5.9.3
-    transitivePeerDependencies:
-      - '@types/node'
-    optional: true
-
   mustache@4.2.0: {}
 
   mute-stream@3.0.0:
@@ -7122,7 +7043,7 @@ snapshots:
 
   negotiator@1.0.0: {}
 
-  next@15.5.25(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.13.4)(babel-plugin-react-compiler@1.0.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(sass@1.104.1):
+  next@15.5.25(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@22.20.1)(babel-plugin-react-compiler@1.0.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(sass@1.104.1):
     dependencies:
       '@next/env': 15.5.25
       '@swc/helpers': 0.5.15
@@ -7144,7 +7065,7 @@ snapshots:
       '@playwright/test': 1.63.0
       babel-plugin-react-compiler: 1.0.0
       sass: 1.104.1
-      sharp: 0.35.4(@types/node@24.13.4)
+      sharp: 0.35.4(@types/node@22.20.1)
     transitivePeerDependencies:
       - '@babel/core'
       - '@types/node'
@@ -7186,7 +7107,7 @@ snapshots:
 
   openai@4.104.0(ws@8.21.3)(zod@3.25.76):
     dependencies:
-      '@types/node': 18.19.130
+      '@types/node': 22.20.1
       '@types/node-fetch': 2.6.13
       abort-controller: 3.0.0
       agentkeepalive: 4.6.0
@@ -7576,7 +7497,7 @@ snapshots:
       '@img/sharp-win32-ia32': 0.35.2
       '@img/sharp-win32-x64': 0.35.2
 
-  sharp@0.35.4(@types/node@24.13.4):
+  sharp@0.35.4(@types/node@22.20.1):
     dependencies:
       '@img/colour': 1.1.0
       detect-libc: 2.1.2
@@ -7607,7 +7528,7 @@ snapshots:
       '@img/sharp-win32-arm64': 0.35.4
       '@img/sharp-win32-ia32': 0.35.4
       '@img/sharp-win32-x64': 0.35.4
-      '@types/node': 24.13.4
+      '@types/node': 22.20.1
     optional: true
 
   shebang-command@2.0.0:
@@ -7818,12 +7739,7 @@ snapshots:
 
   underscore@1.13.6: {}
 
-  undici-types@5.26.5: {}
-
   undici-types@6.21.0: {}
-
-  undici-types@7.18.2:
-    optional: true
 
   undici@5.29.0:
     dependencies:
@@ -7858,24 +7774,6 @@ snapshots:
       - supports-color
       - terser
 
-  vite-node@2.1.9(@types/node@24.13.4)(less@4.9.1)(lightningcss@1.33.0)(sass@1.104.1)(terser@5.49.0):
-    dependencies:
-      cac: 6.7.14
-      debug: 4.4.3
-      es-module-lexer: 1.7.0
-      pathe: 1.1.2
-      vite: 5.4.21(@types/node@24.13.4)(less@4.9.1)(lightningcss@1.33.0)(sass@1.104.1)(terser@5.49.0)
-    transitivePeerDependencies:
-      - '@types/node'
-      - less
-      - lightningcss
-      - sass
-      - sass-embedded
-      - stylus
-      - sugarss
-      - supports-color
-      - terser
-
   vite@5.4.21(@types/node@22.20.1)(less@4.9.1)(lightningcss@1.33.0)(sass@1.104.1)(terser@5.49.0):
     dependencies:
       esbuild: 0.21.5
@@ -7883,19 +7781,6 @@ snapshots:
       rollup: 4.62.2
     optionalDependencies:
       '@types/node': 22.20.1
-      fsevents: 2.3.3
-      less: 4.9.1
-      lightningcss: 1.33.0
-      sass: 1.104.1
-      terser: 5.49.0
-
-  vite@5.4.21(@types/node@24.13.4)(less@4.9.1)(lightningcss@1.33.0)(sass@1.104.1)(terser@5.49.0):
-    dependencies:
-      esbuild: 0.21.5
-      postcss: 8.5.21
-      rollup: 4.62.2
-    optionalDependencies:
-      '@types/node': 24.13.4
       fsevents: 2.3.3
       less: 4.9.1
       lightningcss: 1.33.0
@@ -7926,43 +7811,6 @@ snapshots:
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 22.20.1
-      happy-dom: 15.11.7
-      jsdom: 25.0.1
-    transitivePeerDependencies:
-      - less
-      - lightningcss
-      - msw
-      - sass
-      - sass-embedded
-      - stylus
-      - sugarss
-      - supports-color
-      - terser
-
-  vitest@2.1.9(@types/node@24.13.4)(happy-dom@15.11.7)(jsdom@25.0.1)(less@4.9.1)(lightningcss@1.33.0)(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(sass@1.104.1)(terser@5.49.0):
-    dependencies:
-      '@vitest/expect': 2.1.9
-      '@vitest/mocker': 2.1.9(msw@2.15.0(@types/node@24.13.4)(typescript@5.9.3))(vite@5.4.21(@types/node@22.20.1)(less@4.9.1)(lightningcss@1.33.0)(sass@1.104.1)(terser@5.49.0))
-      '@vitest/pretty-format': 2.1.9
-      '@vitest/runner': 2.1.9
-      '@vitest/snapshot': 2.1.9
-      '@vitest/spy': 2.1.9
-      '@vitest/utils': 2.1.9
-      chai: 5.3.3
-      debug: 4.4.3
-      expect-type: 1.4.0
-      magic-string: 0.30.21
-      pathe: 1.1.2
-      std-env: 3.10.0
-      tinybench: 2.9.0
-      tinyexec: 0.3.2
-      tinypool: 1.1.1
-      tinyrainbow: 1.2.0
-      vite: 5.4.21(@types/node@24.13.4)(less@4.9.1)(lightningcss@1.33.0)(sass@1.104.1)(terser@5.49.0)
-      vite-node: 2.1.9(@types/node@24.13.4)(less@4.9.1)(lightningcss@1.33.0)(sass@1.104.1)(terser@5.49.0)
-      why-is-node-running: 2.3.0
-    optionalDependencies:
-      '@types/node': 24.13.4
       happy-dom: 15.11.7
       jsdom: 25.0.1
     transitivePeerDependencies:

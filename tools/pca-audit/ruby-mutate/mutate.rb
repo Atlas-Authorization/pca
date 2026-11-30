@@ -46,12 +46,22 @@ FILE = File.expand_path(ARGV.fetch(0))
 ENV['MUT_FILE'] = File.basename(FILE)
 SRC = File.read(FILE)
 
-Mutant = Struct.new(:id, :line, :op, :orig, :repl, :text, :fn, :col, :frange, :carried)
+Mutant = Struct.new(:id, :line, :op, :orig, :repl, :text, :fn, :col, :frange, :carried, :last)
 DEF_RANGES = [] # the line range of every def / defs (carry-forward: which def a changed line belongs to)
 
-def parse_src(src)
-  buf = Parser::Source::Buffer.new(FILE, source: src)
-  Parser::CurrentRuby.new.parse(buf)
+# MRI accepts a byte escape that is not UTF-8 in a UTF-8 source ("\xF6".b: a CBOR or DER byte); the parser gem calls it an error
+# and returned nil, so the file got 0 mutants (and its literals were missing from looked_for). Keep the bytes as binary; any other
+# parse error stops the run rather than silently giving no mutants.
+def parse_src(src, path = FILE)
+  buf = Parser::Source::Buffer.new(path, source: src)
+  builder = Parser::Builders::Default.new
+  def builder.string_value(token) = token[0].valid_encoding? ? token[0] : token[0].b
+  parser = Parser::CurrentRuby.new(builder)
+  errors = []
+  parser.diagnostics.consumer = ->(d) { errors << d.render.join("\n") if %i[error fatal].include?(d.level) }
+  ast = parser.parse(buf)
+  abort("mutate.rb: #{path} does not parse:\n#{errors.first(3).join("\n")}") if errors.any?
+  ast
 end
 
 SWAP = {
@@ -125,7 +135,7 @@ def looked_for
       n.children.each(&scan)
     end
     root = FILE[%r{\A.*/lib/}] || "#{File.dirname(FILE)}/"
-    Dir.glob("#{root}**/*.rb").sort.each { |f| scan.call(parse_src(File.read(f))) }
+    Dir.glob("#{root}**/*.rb").sort.each { |f| scan.call(parse_src(File.read(f), f)) }
     found
   end
 end
@@ -183,7 +193,7 @@ def mutants_for(src)
     # vs characters) or a stale buffer can never silently mutate the wrong place again.
     abort "splice self-check failed at line #{r.line}: #{src[r.begin_pos...r.end_pos].inspect} != #{orig.inspect}" unless src[r.begin_pos...r.end_pos] == orig
     text = src[0...r.begin_pos] + repl + src[r.end_pos..]
-    out << Mutant.new(out.size, r.line, op, orig, repl, text, fns.last, r.column, franges.last)
+    out << Mutant.new(out.size, r.line, op, orig, repl, text, fns.last, r.column, franges.last, nil, r.last_line)
   end
   # A body of one statement has no :begin, so stmt-delete never sees it: a bare `check(x)` in a block, when, else, rescue or
   # ensure had no mutant at all. Literals have their own operators.
@@ -422,6 +432,16 @@ end
 
 require_relative 'oracle'
 Oracle.prepare(FILE)
+COV = begin
+  d = ENV['MUT_COVERAGE']
+  f = d && !d.empty? && File.join(d, FILE.delete_prefix("#{Oracle::ROOT}/").gsub('/', '__'))
+  if f && File.file?(f) && File.file?(File.join(d, 'units.json'))
+    rec = JSON.parse(File.read(f))
+    rec['optin'] ? nil : { units: JSON.parse(File.read(File.join(d, 'units.json'))).then { |u| u['all'] }, failed: JSON.parse(File.read(File.join(d, 'units.json')))['failed'], load: rec['load'].to_h { |l| [l, true] },
+                           coverable: rec['coverable'].to_h { |l| [l, true] }, lines: rec['lines'].transform_values { |h| h.to_i(16) } }
+  end
+end
+COV_BASE = COV && File.file?(File.join(ENV['MUT_COVERAGE'], 'baseline.json')) ? JSON.parse(File.read(File.join(ENV['MUT_COVERAGE'], 'baseline.json'))) : nil
 $stderr.puts "mutants: #{mutants.size}"
 # Baseline: the UNMUTATED source applied the same way must pass the oracle, else every mutant would be "killed".
 # Every SystemStackError raised anywhere during a run (a kill test or the library may rescue it into an ordinary `false`):
@@ -435,62 +455,74 @@ def stack_raises
 ensure
   tp&.disable
 end
-t_base = Time.now
-br, bw = IO.pipe
-base = fork do
-  br.close
-  $stdout.reopen('/dev/null', 'w')
-  $VERBOSE = nil
-  Oracle.apply(SRC, FILE)
-  Oracle.record_timings = true
-  ok, n = stack_raises { Oracle.run }
-  $stderr.puts "baseline oracle failed in #{Oracle.killer.inspect}#{Oracle.deadline_hit ? " (its flat #{Oracle::CLEAN_DEADLINE} s deadline)" : ''}" unless ok
-  vm_peak = (File.read('/proc/self/status')[/^VmPeak:\s+(\d+) kB/, 1].to_i * 1024 rescue 0) # Linux only (the CI); 0 elsewhere: no address-space cap
-  bw.write(JSON.generate({ 'stack' => n, 'timings' => Oracle.timings || {}, 'vm_peak' => vm_peak }))
-  bw.close
-  exit!(ok ? 0 : 1)
-rescue Exception # rubocop:disable Lint/RescueException
-  exit!(2)
-end
-bw.close
-base_info = (JSON.parse(br.read) rescue { 'stack' => 0, 'timings' => {} })
-BASE_STACK_RAISES = base_info['stack'].to_i
-br.close
-Process.wait(base)
-unless $?.success?
-  st = $?.exitstatus
-  # say WHICH oracle stage fails on the unmutated source (a bare "FAILED" cost a whole CI round)
-  dbg = fork do
+# The clean baseline (every unit green in the registry's order and in the exact reverse one; per-unit times; address-space peak) was
+# taken ONCE for the whole run by the coverage job (coverage.rb) when its file is here: a shard does not repeat ~10 minutes of it.
+if COV_BASE
+  base_info = { 'stack' => COV_BASE['stack'], 'timings' => COV_BASE['timings'], 'vm_peak' => COV_BASE['vm_peak'] }
+  BASE_STACK_RAISES = base_info['stack'].to_i
+  t_base = Time.now - COV_BASE['seconds'].to_f
+  $stderr.puts "baseline: taken by the coverage job (#{COV_BASE['seconds'].to_f.round(1)}s), not repeated"
+else
+  t_base = Time.now
+  br, bw = IO.pipe
+  base = fork do
+    br.close
+    $stdout.reopen('/dev/null', 'w')
     $VERBOSE = nil
+    $mn_verbose = true # the unmutated source: a failing replay test prints its message and backtrace (only the mutants stay quiet)
     Oracle.apply(SRC, FILE)
-    $stderr.puts "baseline oracle stages: #{JSON.generate(Oracle.stages)}"
-    $stderr.puts "baseline fresh-load probe: #{Oracle.fresh_load_ok?}"
-    exit!(0)
-  rescue Exception => e # rubocop:disable Lint/RescueException
-    $stderr.puts "baseline oracle raised #{e.class}: #{e.message}\n  #{e.backtrace&.first(8)&.join("\n  ")}"
-    exit!(1)
+    Oracle.record_timings = true
+    ok, n = stack_raises { Oracle.run }
+    $stderr.puts "baseline oracle failed in #{Oracle.killer.inspect}#{Oracle.deadline_hit ? " (its flat #{Oracle::CLEAN_DEADLINE} s deadline)" : ''}" unless ok
+    vm_peak = (File.read('/proc/self/status')[/^VmPeak:\s+(\d+) kB/, 1].to_i * 1024 rescue 0) # Linux only (the CI); 0 elsewhere: no address-space cap
+    bw.write(JSON.generate({ 'stack' => n, 'timings' => Oracle.timings || {}, 'vm_peak' => vm_peak }))
+    bw.close
+    exit!(ok ? 0 : 1)
+  rescue Exception # rubocop:disable Lint/RescueException
+    exit!(2)
   end
-  Process.wait(dbg)
-  abort "baseline oracle FAILED on the unmutated source (status #{st})"
+  bw.close
+  base_info = (JSON.parse(br.read) rescue { 'stack' => 0, 'timings' => {} })
+  BASE_STACK_RAISES = base_info['stack'].to_i
+  br.close
+  Process.wait(base)
+  unless $?.success?
+    st = $?.exitstatus
+    # say WHICH oracle stage fails on the unmutated source (a bare "FAILED" cost a whole CI round)
+    dbg = fork do
+      $VERBOSE = nil
+      Oracle.apply(SRC, FILE)
+      $stderr.puts "baseline oracle stages: #{JSON.generate(Oracle.stages)}"
+      $stderr.puts "baseline fresh-load probe: #{Oracle.fresh_load_ok?}"
+      exit!(0)
+    rescue Exception => e # rubocop:disable Lint/RescueException
+      $stderr.puts "baseline oracle raised #{e.class}: #{e.message}\n  #{e.backtrace&.first(8)&.join("\n  ")}"
+      exit!(1)
+    end
+    Process.wait(dbg)
+    abort "baseline oracle FAILED on the unmutated source (status #{st})"
+  end
+  # Order probe: a mutant runs the kill tests in a per-mutant order (the move-to-front hint of recent killers), the baseline only in the
+  # default one. A test that passes only after another (state one leaves behind: a patched method, a cache) would then fail on SOME mutants
+  # of a behaviour-preserving change, a false kill. The unmutated suite must also pass in the exact reverse order.
+  ord_pid = fork do
+    $stdout.reopen('/dev/null', 'w')
+    $VERBOSE = nil
+    $mn_verbose = true
+    Oracle.apply(SRC, FILE)
+    Oracle.record_timings = false
+    Oracle.hint = Oracle.test_names.reverse
+    ok = Oracle.run
+    $stderr.puts "order probe: the unmutated suite FAILED in reverse order, in #{Oracle.killer.inspect}#{Oracle.deadline_hit ? ' (deadline)' : ''}" unless ok
+  $stderr.puts "order probe: the failing unit's first error is printed above (\"  <unit>: <class>: <message>\" or its Minitest failure)" unless ok
+    exit!(ok ? 0 : 1)
+  rescue Exception => e # rubocop:disable Lint/RescueException
+    $stderr.puts "order probe raised #{e.class}: #{e.message}"
+    exit!(2)
+  end
+  Process.wait(ord_pid)
+  abort 'the unmutated suite fails in reverse test order (an order-dependent test: every mutant it is reordered for could count as killed)' unless $?.success?
 end
-# Order probe: a mutant runs the kill tests in a per-mutant order (the move-to-front hint of recent killers), the baseline only in the
-# default one. A test that passes only after another (state one leaves behind: a patched method, a cache) would then fail on SOME mutants
-# of a behaviour-preserving change, a false kill. The unmutated suite must also pass in the exact reverse order.
-ord_pid = fork do
-  $stdout.reopen('/dev/null', 'w')
-  $VERBOSE = nil
-  Oracle.apply(SRC, FILE)
-  Oracle.record_timings = false
-  Oracle.hint = Oracle.test_names.reverse
-  ok = Oracle.run
-  $stderr.puts "order probe: the unmutated suite FAILED in reverse order, in #{Oracle.killer.inspect}#{Oracle.deadline_hit ? ' (deadline)' : ''}" unless ok
-  exit!(ok ? 0 : 1)
-rescue Exception => e # rubocop:disable Lint/RescueException
-  $stderr.puts "order probe raised #{e.class}: #{e.message}"
-  exit!(2)
-end
-Process.wait(ord_pid)
-abort 'the unmutated suite fails in reverse test order (an order-dependent test: every mutant it is reordered for could count as killed)' unless $?.success?
 unless Oracle.fresh_baseline_ok?
   Oracle.fresh_baseline_ok?(err: $stderr)
   abort 'the fresh-load probe FAILS on the unmutated source (every mutant it judges would count as killed)'
@@ -523,11 +555,60 @@ if opts[:debug]
   exit
 end
 
+# Per-test selection (MUT_COVERAGE = the directory the coverage job wrote, see coverage.rb). A mutant inside a method body is judged by the
+# units (kill tests, replayed unit tests, corpus stages) that execute its line; the others cannot observe it. Never selected: a mutant
+# outside a def or on the def line itself, one on a line the library executes while loading, on a line no unit can have measured
+# (a continuation line, a file only a kill test requires), or a file without a record. A unit the coverage job did not record always runs.
+# A mutant no recorded unit reaches (and no unrecorded unit exists) survives with no process at all. Kills are real (a test failed);
+# survivors are proven by confirming a deterministic sample with the FULL oracle (MUT_CONFIRM=all: every one): a mismatch is printed
+# and fails the shard, so the fast path is shown equal to the slow one on every run.
+ALL_UNITS = Oracle.units.map(&:first)
+UNRECORDED = COV ? (ALL_UNITS - COV[:units]) + COV[:failed] : [] # bit i of a line's set = COV[:units][i]; a unit the map does not know, or that failed on the unmutated source, always runs
+CONFIRM_ALL = ENV['MUT_CONFIRM'] == 'all'
+SEL = {}   # mutant id => Set of unit names to run
+FULL = {}  # mutant id => true: run the full oracle (a confirmation, or a sampled no-coverage mutant)
+CHECK = {} # mutant id => :selected / :nocov: the full run must agree with the selected verdict (survived)
+def select_for(m)
+  return nil unless COV && m.frange && m.line > m.frange.first
+
+  lines = (m.line..(m.last || m.line)).to_a
+  return nil if lines.any? { |l| COV[:load][l] } || !COV[:coverable][m.line]
+
+  # the lines of one statement: the union of the units that execute any of them
+  bits = lines.reduce(0) { |acc, l| COV[:coverable][l] ? acc | COV[:lines][l.to_s].to_i : acc }
+  names = COV[:units].each_index.filter_map { |i| COV[:units][i] if bits[i] == 1 }
+  return :none if names.empty? && UNRECORDED.empty?
+
+  set = (names + UNRECORDED).to_set
+  set.size == ALL_UNITS.size ? nil : set
+end
+
 HARD_GRACE = 20 # seconds past --timeout before the parent kills a child itself
 results = {}
 running = {}
 hints = [] # the kill tests that killed the latest mutants (see Oracle.run)
-queue = mutants.dup
+queue = []
+nocov = nocov_checked = 0
+mismatches = []
+mutants.each do |m|
+  sel = select_for(m)
+  if sel == :none
+    if CONFIRM_ALL || (m.id % 50).zero?
+      CHECK[m.id] = :nocov
+      FULL[m.id] = true
+      nocov_checked += 1
+      queue << m
+    else
+      nocov += 1
+      results[m.id] = record(m, 'SURVIVED')
+      File.open(ENV['MUT_STREAM'], 'a') { |f| f.puts(JSON.generate(results[m.id])) } if ENV['MUT_STREAM']
+    end
+  else
+    SEL[m.id] = sel if sel
+    queue << m
+  end
+end
+$stderr.puts "coverage selection: #{COV ? "#{SEL.size} mutant(s) run their covering units only, #{nocov + nocov_checked} reached by no unit (#{nocov_checked} confirmed by a full run), #{queue.size - SEL.size - nocov_checked} run in full" : 'off (no coverage data for this file)'}"
 t0 = Time.now
 until queue.empty? && running.empty?
   while running.size < opts[:jobs] && (m = queue.shift)
@@ -570,6 +651,7 @@ until queue.empty? && running.empty?
       # mutant that fails while the library is being loaded with a stack / memory error, is a RUN ERROR.
       status = begin
         $VERBOSE = nil
+        Oracle.only = FULL[m.id] ? nil : SEL[m.id]
         Oracle.apply(m.text, FILE)
         Oracle.progress = prog
         if Oracle.run then 'SURVIVED'
@@ -637,6 +719,15 @@ until queue.empty? && running.empty?
              end
            else out
            end
+  if SEL[m.id] && !FULL[m.id] && status == 'SURVIVED' && (CONFIRM_ALL || (m.id % 20).zero?)
+    FULL[m.id] = true # survived its covering units: the full oracle must agree
+    CHECK[m.id] = :selected
+    queue.unshift(m)
+    next
+  end
+  if CHECK[m.id] && !%w[SURVIVED].include?(status) && !status.start_with?('RUN_ERROR')
+    mismatches << "#{m.id} #{CHECK[m.id] == :nocov ? 'reached by no unit' : 'survived its covering units'}: #{mutant_label(m)} (line #{m.line}) is #{status} in the full oracle (#{killer}); selected #{SEL[m.id] ? SEL[m.id].size : 'all'} unit(s), the killer is #{SEL[m.id]&.include?(killer) ? 'IN' : 'NOT in'} the set and #{COV && COV[:units].include?(killer) && !COV[:failed].include?(killer) ? 'is' : 'is NOT'} a recorded unit"
+  end
   $stderr.puts "killed-by-deadline #{killer}" if status == 'KILLED(deadline)'
   $stderr.puts "killed-by-crash #{killer}" if status == 'KILLED(crash)'
   results[m.id] = record(m, status)
@@ -645,3 +736,8 @@ until queue.empty? && running.empty?
   $stderr.puts "#{results.size}/#{mutants.size} survivors=#{results.values.count { |x| x[:status] == 'SURVIVED' }} elapsed=#{(Time.now - t0).to_i}s" if (results.size % 50).zero?
 end
 puts JSON.pretty_generate((results.values + carried).sort_by { |x| x[:id] })
+unless mismatches.empty?
+  $stderr.puts "::error::per-test selection disagrees with the full oracle on #{mismatches.size} confirmed mutant(s) (the coverage data is unsound for this file):"
+  mismatches.first(20).each { |x| $stderr.puts "  #{x}" }
+  exit 3
+end

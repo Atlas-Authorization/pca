@@ -402,3 +402,22 @@ describe('FaultProxy over real sockets', () => {
     up.close();
   });
 });
+
+describe('FaultProxy.port reports the bound TCP port, else the one it was asked for', () => {
+  const mkProxy = (listenPort: number): FaultProxy => new FaultProxy(listenPort, { host: '127.0.0.1', port: 1 }, { kind: 'none', dir: 'c2s', afterBytes: 0 });
+  it('before listen() there is no address, so the requested port is reported', () => {
+    expect(mkProxy(4567).port).toBe(4567);
+    expect(mkProxy(0).port).toBe(0);
+  });
+  it('an address that is not a TCP address object (a pipe path) falls back to the requested port', () => {
+    const p = mkProxy(4567);
+    (p as unknown as { server: { address: () => unknown } }).server = { address: () => '/tmp/not-a-tcp-address.sock' };
+    expect(p.port).toBe(4567);
+  });
+  it('after listen() on port 0 it reports the port the OS chose', async () => {
+    const p = mkProxy(0);
+    await p.listen();
+    expect(p.port).toBeGreaterThan(0);
+    p.close();
+  });
+});

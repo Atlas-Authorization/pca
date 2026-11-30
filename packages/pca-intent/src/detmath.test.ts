@@ -51,3 +51,38 @@ describe('detLog2, detExp and detPowInt', () => {
     expect(detPowInt(7, 0)).toBe(1);
   });
 });
+
+describe('detLog2 and detExp: boundaries, tiny arguments and the exact rounding rule', () => {
+  it('log2 of a large power of two is exact (the subnormal rescale must not apply to it)', () => {
+    expect(detLog2(2 ** 1000)).toBe(1000);
+    expect(detLog2(2 ** 970)).toBe(970);
+  });
+  it('exp of an infinite or huge argument is +Infinity, never NaN', () => {
+    expect(detExp(Number.POSITIVE_INFINITY)).toBe(Number.POSITIVE_INFINITY);
+    expect(detExp(Number.MAX_VALUE)).toBe(Number.POSITIVE_INFINITY);
+    expect(detExp(1e5)).toBe(Number.POSITIVE_INFINITY);
+  });
+  it('exp at the last argument that still gives a finite double', () => {
+    expect(detExp(709.782712893384)).toBe(1.7976931348622732e308);
+  });
+  it('exp of a tiny argument is 1 plus that argument, rounded once to nearest-even (X = trunc(x * 2^96) is an exact shift)', () => {
+    expect(detExp(1e-20)).toBe(1);
+    expect(detExp(2 ** -50)).toBe(1 + 2 ** -50);
+    // exact ties of the 96-bit sum: the integer term series has no remainder, so Number() resolves them to even
+    expect(detExp(2 ** -53)).toBe(1);
+    expect(detExp(3 * 2 ** -53)).toBe(1 + 2 ** -51);
+    expect(detExp(7 * 2 ** -53)).toBe(1 + 2 ** -50);
+  });
+});
+
+describe('detExp: the range reduction k = floor((X + LN2/2) / LN2) rounds toward minus infinity for negative X', () => {
+  // Each argument is just past -LN2/2, where floor and truncating division of a negative numerator differ by one. A different k gives the
+  // same real value but a different 2^-96 truncation error, and these arguments sit within that error of a rounding boundary of the
+  // final double, so the last bit shows which k was used.
+  it('negative arguments just beyond -ln2/2 give the bits of the floor reduction', () => {
+    expect(detExp(-0.34674012053531894)).toBe(0.706989036318033);
+    expect(detExp(-0.34677657688121794)).toBe(0.7069632625509897);
+    expect(detExp(-0.3467112296652876)).toBe(0.7070094621414533);
+    expect(detExp(-0.34670000000000001)).toBeCloseTo(Math.exp(-0.3467), 14);
+  });
+});

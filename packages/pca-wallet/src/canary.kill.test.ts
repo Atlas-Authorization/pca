@@ -186,3 +186,17 @@ describe('estimateNoise: malformed counts', () => {
     expect(() => estimateNoise({ ...EMPTY_NOISE, correctNo: 0.5 })).toThrow(new RangeError('betaUpperExact: a and b must be positive integers'));
   });
 });
+
+describe('estimateNoise: a kind with no known answers reports the vacuous bound 1', () => {
+  it('known-no and known-yes are counted as sums, so counts that cancel to zero give 1 and are never fed to the bound', () => {
+    // falseYes + correctNo = 0 (a cancelling pair): the posterior parameters stay positive integers, there is no known no
+    const noNo = estimateNoise({ falseYes: 1, correctNo: -1, falseNo: 0, correctYes: 3 });
+    expect(noNo.etaPosCP).toBe(1);
+    expect(noNo.etaNegCP).toBe(clopperPearsonUpper(0, 3, 0.05));
+    expect(noNo.asked).toBe(3);
+    const noYes = estimateNoise({ falseYes: 0, correctNo: 3, falseNo: 1, correctYes: -1 });
+    expect(noYes.etaNegCP).toBe(1);
+    expect(noYes.etaPosCP).toBe(clopperPearsonUpper(0, 3, 0.05));
+    expect(noYes.asked).toBe(3);
+  });
+});

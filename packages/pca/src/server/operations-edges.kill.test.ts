@@ -695,3 +695,14 @@ describe('createExecutor', () => {
     });
   });
 });
+
+describe('settling stale records with a zero timeout', () => {
+  it('olderThanMs of exactly 0 is a valid cap: a record any age past 0 is settled, one of age 0 is not', async () => {
+    const s = memoryOperationStore();
+    await s.create(recOf('z'));
+    expect(await recoverOperation(s, 'z', { olderThanMs: 0, now: () => NOW })).toEqual(recOf('z'));
+    expect(await recoverOperation(s, 'z', { olderThanMs: 0, now: () => NOW + 1 })).toEqual(
+      recOf('z', { state: 'aborted', error: 'not started within 0 ms of the claim: the side effect never ran', finishedAt: NOW + 1 }),
+    );
+  });
+});

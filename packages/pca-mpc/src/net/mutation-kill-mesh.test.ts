@@ -1111,3 +1111,48 @@ describe('socket lifecycle notes', () => {
     fx.done();
   }, T(20_000));
 });
+
+describe('timeouts, peer ports and the bound address (round 2)', () => {
+  const selfOnly = (extra: Partial<MeshConfig> = {}): Mesh =>
+    new Mesh({ selfId: 0, nodes: [{ id: 0, host: 'h', port: 1, certPem: ids[0]!.cert }], keyPem: '', certPem: '', sessionId: SID, ...extra });
+  it('each of the three timeouts must be a finite number >= 0; zero itself is allowed', () => {
+    for (const key of ['recvTimeoutMs', 'connectTimeoutMs', 'handshakeTimeoutMs'] as const) {
+      for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1, -0.5]) {
+        expect(() => selfOnly({ [key]: bad } as Partial<MeshConfig>)).toThrow(RangeError);
+        expect(() => selfOnly({ [key]: bad } as Partial<MeshConfig>)).toThrow('mesh: timeouts must be finite numbers >= 0');
+      }
+      expect(() => selfOnly({ [key]: 0 } as Partial<MeshConfig>)).not.toThrow();
+      expect(() => selfOnly({ [key]: 1 } as Partial<MeshConfig>)).not.toThrow();
+    }
+  });
+  it('setPeerPort records the real port of exactly that peer; self and unknown ids are refused by id', () => {
+    const ns = [0, 1, 2].map((i) => ({ id: i, host: 'h', port: 10 + i, certPem: ids[i]!.cert }));
+    const m = new Mesh({ selfId: 1, nodes: ns, keyPem: '', certPem: '', sessionId: SID });
+    m.setPeerPort(2, 4321);
+    expect(ns.map((n) => n.port)).toEqual([10, 11, 4321]);
+    m.setPeerPort(0, 99);
+    expect(ns.map((n) => n.port)).toEqual([99, 11, 4321]);
+    expect(() => m.setPeerPort(9, 1)).toThrow('mesh: unknown peer 9');
+    expect(() => m.setPeerPort(1, 7)).toThrow('mesh: unknown peer 1');
+    expect(ns.map((n) => n.port)).toEqual([99, 11, 4321]);
+  });
+  it('recv refuses a negative timeout, but a timeout of exactly 0 is accepted and expires at once', async () => {
+    const fx = await withPeer();
+    await expect(fx.mesh.recv(1, 'x', -1)).rejects.toThrow('mesh: recv timeout must be a finite number >= 0');
+    const e = (await fx.mesh.recv(1, 'x', 0).catch((x) => x)) as NetAbort;
+    expect(e).toBeInstanceOf(NetAbort);
+    expect(e.kind).toBe('timeout');
+    expect(e.message).toContain('within 0ms');
+    fx.done();
+  }, T(20_000));
+  it('listen() keeps the requested port when the server reports an address that is not a TCP address object', async () => {
+    const m = new Mesh({ selfId: 0, nodes: [{ id: 0, host: '127.0.0.1', port: 0, certPem: ids[0]!.cert }], linkTo: [], keyPem: ids[0]!.key, certPem: ids[0]!.cert, sessionId: SID, listenHost: '127.0.0.1' });
+    const p = m.listen();
+    const srv = (m as unknown as { server: { address: () => unknown } }).server;
+    const real = srv.address.bind(srv);
+    srv.address = () => '/tmp/not-a-tcp-address.sock';
+    expect(await p).toBe(0);
+    srv.address = real;
+    m.fail(new NetAbort('local', null, 0, 'done'));
+  }, T(20_000));
+});

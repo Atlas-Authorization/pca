@@ -8,9 +8,10 @@ import { runCrash, type WorkerConfig } from './crash';
 const h = vi.hoisted(() => ({
   clockQueue: [] as number[],
   live: [] as Array<{ exit: () => void }>,
-  forks: [] as Array<{ path: string; args: string[]; opts: unknown; killed: string[] }>,
+  forks: [] as Array<{ path: string; args: string[]; opts: unknown; killed: string[]; sent: unknown[] }>,
   events: [] as string[],
   autoExit: false,
+  silent: false,
   calls: 0,
   releaseOn: 0,
   adapter: undefined as unknown,
@@ -20,10 +21,10 @@ vi.mock('node:child_process', async () => {
   const { EventEmitter } = await import('node:events');
   return {
     fork: (path: string, args: string[], opts: unknown) => {
-      const rec = { path, args, opts, killed: [] as string[] };
+      const rec = { path, args, opts, killed: [] as string[], sent: [] as unknown[] };
       h.forks.push(rec);
       h.events.push('spawn');
-      const ch = new EventEmitter() as InstanceType<typeof EventEmitter> & { kill: (s: string) => boolean };
+      const ch = new EventEmitter() as InstanceType<typeof EventEmitter> & { kill: (s: string) => boolean; send: (m: unknown) => boolean };
       let done = false;
       const exit = (): void => {
         if (!done) {
@@ -37,7 +38,13 @@ vi.mock('node:child_process', async () => {
         exit();
         return true;
       };
+      ch.send = (m: unknown): boolean => {
+        rec.sent.push(m);
+        return true;
+      };
       h.live.push({ exit });
+      // a worker announces itself the way the real one does (before any scripted exit)
+      if (!h.silent) queueMicrotask(() => ch.emit('message', { ready: true }));
       if (h.autoExit) queueMicrotask(exit);
       return ch;
     },
@@ -78,6 +85,7 @@ beforeEach(() => {
   h.forks = [];
   h.events = [];
   h.autoExit = false;
+  h.silent = false;
   h.calls = 0;
   h.releaseOn = 0;
   h.adapter = undefined;
@@ -108,19 +116,32 @@ describe('runCrash worker configuration', () => {
         values: 20,
         retentionMs: 600_000,
         opTimeoutMs: 5000,
-        origin: 1000,
-        deadline: 4000,
+        gate: true,
         proc: `p${n}`,
         file: join(dir, `h-p${n}.jsonl`),
         seed: 2 ** 30 + 7919 * n,
       })),
     );
     expect(c[0]!.namespace.length).toBeGreaterThan(0);
+    // the run's clock is taken once every initial worker is ready, sent to each of them, and given to a replacement in its config
+    expect(h.forks.slice(0, 3).map((f) => f.sent)).toEqual(Array(3).fill([{ origin: 1000, deadline: 4000 }]));
+    expect(c[3]).toMatchObject({ origin: 1000, deadline: 4000, proc: 'p3' });
+    expect(c[3]!.gate).toBeUndefined();
+    expect(h.forks[3]!.sent).toEqual([]);
     expect(h.forks[0]!.path).toBe(join(__dirname, 'worker.js'));
     expect(h.forks[0]!.opts).toEqual({ stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
     expect(r.kills).toBe(1);
     expect(r.backendCrashes).toBe(1);
     expect(r.processes).toBe(4);
+  });
+
+  it('a worker that exits before it is ready fails the run', async () => {
+    adapterWith({});
+    h.clockQueue = [0];
+    h.silent = true;
+    const run = runCrash('advance', { module: 'm', dir: mkdtempSync(join(tmpdir(), 'pcasc-scr-')), processes: 1 });
+    queueMicrotask(() => h.live[0]!.exit());
+    await expect(run).rejects.toThrow('exited before it was ready');
   });
 
   it('passes explicit values through unchanged', async () => {
@@ -157,13 +178,14 @@ describe('runCrash worker configuration', () => {
         values: 17,
         retentionMs: 19_000,
         opTimeoutMs: 23,
-        origin: 0,
-        deadline: 1000,
+        gate: true,
         proc: `p${n}`,
         file: join(dir, `h-p${n}.jsonl`),
         seed: 100 + 7919 * n,
       })),
     );
+    expect(h.forks.slice(0, 2).map((f) => f.sent)).toEqual([[{ origin: 0, deadline: 1000 }], [{ origin: 0, deadline: 1000 }]]);
+    expect(c[2]).toMatchObject({ origin: 0, deadline: 1000, proc: 'p2' });
     expect(h.forks[0]!.path).toBe('worker-entry.js');
     expect(h.forks[0]!.args).toEqual([JSON.stringify(c[0])]);
     // one kill: 985 + 10 is before the deadline of 1000

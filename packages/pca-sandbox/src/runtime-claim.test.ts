@@ -159,3 +159,16 @@ describe('the passport digest is a string', () => {
     expect(verifiedRuntimeClass(ok.claim, ok.trust)).toBe('wasi_no_ambient');
   });
 });
+
+describe('claim string members must be strings', () => {
+  it('a signed claim whose evidence_digest is an array (even one the trust lists by reference) is none', () => {
+    const ev = ['ev1'];
+    const f = claimFixture('wasi_no_ambient', { evidence_digest: ev as never });
+    const trust = { ...f.trust, verifiedEvidenceDigests: [ev as never] };
+    expect(verifiedRuntimeClass(f.claim, trust)).toBe('none');
+  });
+  it('control: the same claim with a string evidence_digest proves its class', () => {
+    const f = claimFixture('wasi_no_ambient');
+    expect(verifiedRuntimeClass(f.claim, f.trust)).toBe('wasi_no_ambient');
+  });
+});
