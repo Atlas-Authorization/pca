@@ -49,6 +49,8 @@ function treeHash() {
   // the VDF replay's case selection (ATLAS_VDF_*) decides which cases the oracle runs, so an oracle of one selection never vouches for another
   h.update(`${process.env.SWIFT_TEST_FLAGS ?? ''}\0${process.env.SWIFTMUT_FILTER ?? ''}\0${process.env.SWIFTMUT_APPLE ?? ''}\0${process.platform}`);
   h.update(['ATLAS_VDF_FULL', 'ATLAS_VDF_SHARD', 'ATLAS_VDF_SOLO'].map((k) => `${k}=${process.env[k] ?? ''}`).join('\0'));
+  // the package switches (ATLAS_PCA_MPC, ATLAS_PCA_LWEOT, ...) decide which targets the manifest builds: a build made under another switch set is no restore for this one
+  h.update(Object.keys(process.env).filter((k) => /^ATLAS_PCA_/.test(k)).sort().map((k) => `${k}=${process.env[k]}`).join('\0'));
   return h.digest('hex');
 }
 // Static cost of ONE mutant of `file`, in units of "one run of the test classes named after the file". Every mutant pays that fail-fast run (plus the
