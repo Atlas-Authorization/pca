@@ -274,6 +274,7 @@ describe('validateDef: members the first pass missed', () => {
   it('a verb is at most 128 bytes', () => {
     expect(err({ verb: name(128) })).toBeNull();
     expect(err({ verb: name(129) })).toBe('verb must be <ns>.<noun...>.<action> (lowercase, 2..6 segments)');
+    expect(err({ verb: ['acme.invoice.send'] })).toBe('verb must be <ns>.<noun...>.<action> (lowercase, 2..6 segments)'); // prints as a valid verb
   });
   it('context keys are distinct and known', () => {
     expect(err({ context: ['dry_run_first', 'session_taint_max:web'] })).toBeNull();

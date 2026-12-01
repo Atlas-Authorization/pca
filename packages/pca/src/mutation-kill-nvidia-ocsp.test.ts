@@ -76,6 +76,8 @@ interface Resp {
   sigOid?: string;
   sigKind?: keyof typeof SIG_OID;
   embed?: ForgedCert[] | 'responder' | 'none';
+  /** Raw bytes of the element that stands where the [0] certs element goes (a primitive [0] carries no certificates). */
+  embedRaw?: Uint8Array;
   extensions?: Uint8Array[];
   signWith?: ForgeKey;
 }
@@ -110,7 +112,7 @@ function build(r: Resp): Uint8Array {
   const signer = r.responder ? r.responder.key : ecKeyOf(r.signWith ?? r.singles[0]!.issuer.key);
   const sig = signer.sign(tbs, kind);
   const embedList = r.embed === 'none' ? [] : Array.isArray(r.embed) ? r.embed : r.responder ? [r.responder.cert] : [];
-  const embed = embedList.length > 0 ? [ctx(0, seq(...embedList.map((c) => c.der)))] : [];
+  const embed = r.embedRaw ? [r.embedRaw] : embedList.length > 0 ? [ctx(0, seq(...embedList.map((c) => c.der)))] : [];
   const basic = seq(tbs, seq(oid(sigOid)), bitString(sig), ...embed);
   return seq(enumerated(0), tlv(0xa0, seq(oid('1.3.6.1.5.5.7.48.1.1'), octets(basic))));
 }
@@ -391,6 +393,8 @@ describe('verifyNvidiaOcspResponse: responder authentication', () => {
     // responder named by someone else and signed by someone else, with nothing embedded
     const other = delegated({ seed: 'other-resp' });
     expect(await reason(build({ singles: [single()], responder: other, embed: 'none' }))).toBe('no embedded responder certificate verifies the response');
+    // a primitive [0] element has no inner value list: it carries no certificates, exactly like an absent one
+    expect(await reason(build({ singles: [single()], responder: other, embed: 'none', embedRaw: Uint8Array.of(0x80, 0x00) }))).toBe('no embedded responder certificate verifies the response');
   });
   it('delegated responder: accepted when signed by the issuer or a chain cert above it', async () => {
     const d1 = delegated({}, 1);

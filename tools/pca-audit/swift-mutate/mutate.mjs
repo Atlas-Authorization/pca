@@ -773,6 +773,8 @@ if (cmd === 'run') {
     const target = path.join(tmp, `w${w}`, 'sdks/swift-pca', m.file);
     const orig = fs.readFileSync(path.join(pkg, m.file), 'utf8');
     if (!schema) fs.writeFileSync(target, mutantText(m)); // a schema mutant is already in the build, behind its switch
+    // names the mutant in flight: a job cut at its limit with 'N judged, 0 queued' otherwise never says which mutant ran on
+    console.error(`start: ${m.file.split('/').pop()}:${m.line} ${m.op} => ${String(m.repl).slice(0, 120)} (worker ${w}, limit ${Math.round(limit / 1000)} s)`);
     try {
       const st = await judge(w, m, limit);
       // every uncompilable verdict and every run error is auditable in the log

@@ -4,7 +4,7 @@
 // ts-stryker-plan.mjs count     print the number of shards of the default (time-budgeted) plan
 // Shape: the plan is cut by PREDICTED WALL TIME (ts-stryker-cost.json: mutants and seconds per mutant of every file, measured on the
 // 0.5.1 release-candidate run) so that no shard is predicted to run longer than TARGET minutes: units are packed in package order
-// until the next one would pass TARGET (each package in a shard also pays a dry run, DRY minutes), and a file predicted longer than
+// until the next one would pass TARGET (each package in a shard also pays a dry run: cost.dry[package] minutes when measured, else DRY), and a file predicted longer than
 // CAPU minutes is cut into line ranges at mutant-free boundaries (no mutant straddles two ranges, so none is dropped; every
 // shard's report carries the whole file name and the ledger check unions the ranges). A <n> other than the default count falls back
 // to n equal-time contiguous slices. Scope: every non-test source file (src/**/*.ts) of every package that has entries in the equivalent-mutant ledger
@@ -39,6 +39,7 @@ const TARGET = 30, DRY = 3, CAPU = 8; // minutes: shard wall budget (the job lim
 // files whose shard.sh special case matches the whole file token (a line range would skip it)
 const WHOLE = new Set(['pca-mpc/src/otx.ts', 'pca-mpc/src/net/party-main.ts', 'pca/src/frost-net-runner.ts']);
 const cost = JSON.parse(readFileSync(new URL('./ts-stryker-cost.json', import.meta.url), 'utf8'));
+const dryOf = (p) => cost.dry?.[p] ?? DRY; // measured dry-run minutes of the packages whose suites make it long
 const ISOLATED = new Set(['pca-invariants']);
 const med = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)] ?? 0; };
 const known = new Map(); // package -> [mutants, lines]
@@ -60,10 +61,12 @@ for (const u of units0) {
   // a file the cost run never saw (new since): mutants from its lines at the package's mutants-per-line, the package's seconds per mutant
   const m = u.c?.m ?? Math.round(u.lines * (known.has(u.pkg) ? known.get(u.pkg)[0] / known.get(u.pkg)[1] : allRatio));
   const s = u.c?.s ?? cost.pkg[u.pkg] ?? allRate;
-  const t = (m * s) / 60;
+  // x = [[from, to, factor]]: line ranges whose mutants measured slower than the file average (each mutant weighs the factor of its start line)
+  const iv = u.c?.l ? [...u.c.l].sort((a, b) => a[0] - b[0] || a[1] - b[1]) : [];
+  const wt = iv.map((v) => (u.c.x ?? []).find(([a, b]) => v[0] >= a && v[0] <= b)?.[2] ?? 1);
+  const t = ((m * s) / 60) * (iv.length ? wt.reduce((a, b) => a + b, 0) / iv.length : 1);
   if (t <= CAPU || !u.c?.l || WHOLE.has(`${u.pkg}/${u.file}`)) { units.push({ pkg: u.pkg, file: u.file, t }); continue; }
   // cut at the boundaries no mutant straddles, nearest to equal mutant counts
-  const iv = [...u.c.l].sort((x, y) => x[0] - y[0] || x[1] - y[1]);
   const cuts = []; let maxEnd = 0;
   iv.forEach(([s0, e0], i) => { maxEnd = Math.max(maxEnd, e0); if (i + 1 < iv.length && iv[i + 1][0] > maxEnd) cuts.push([maxEnd, i + 1]); });
   const q = Math.ceil(t / CAPU), chosen = [];
@@ -75,7 +78,7 @@ for (const u of units0) {
   chosen.sort((x, y) => x[0] - y[0]);
   let from = 1, prev = 0;
   for (const [line, cnt] of [...chosen, [999999, iv.length]]) {
-    units.push({ pkg: u.pkg, file: `${u.file}:${from}-${line}`, t: (t * (cnt - prev)) / iv.length });
+    units.push({ pkg: u.pkg, file: `${u.file}:${from}-${line}`, t: (t * wt.slice(prev, cnt).reduce((a, b) => a + b, 0)) / wt.reduce((a, b) => a + b, 0) });
     from = line + 1; prev = cnt;
   }
 }
@@ -86,9 +89,9 @@ const shardsOf = () => {
   const out = [];
   let cur = null;
   for (const u of shared) {
-    const add = u.t + (cur?.pkgs.has(u.pkg) ? 0 : DRY);
+    const add = u.t + (cur?.pkgs.has(u.pkg) ? 0 : dryOf(u.pkg));
     if (!cur || cur.t + add > TARGET) { cur = { t: 0, pkgs: new Set(), units: [] }; out.push(cur); }
-    if (!cur.pkgs.has(u.pkg)) { cur.pkgs.add(u.pkg); cur.t += DRY; }
+    if (!cur.pkgs.has(u.pkg)) { cur.pkgs.add(u.pkg); cur.t += dryOf(u.pkg); }
     cur.t += u.t; cur.units.push(u);
   }
   if (hasIsolated) out.push({ t: 0, pkgs: new Set(), units: units.filter((u) => ISOLATED.has(u.pkg)) });

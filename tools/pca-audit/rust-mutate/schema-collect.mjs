@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Fallback plan and collection of the schema runs (pca-rust mutation workflow).
-//   node schema-collect.mjs fbplan --list=<dir> --decs=<dir> --crates=<CRATES json> --run-id=<id> --names-out=<dir> [--budget=<worker-minutes per job, both kinds; default cm 60 / stmt 30>]
+//   node schema-collect.mjs fbplan --list=<dir> --decs=<dir> --crates=<CRATES json> --run-id=<id> --names-out=<dir> [--budget=<worker-minutes per job, both kinds; default cm 42 / stmt 30>]
 //     -> stdout: matrix={include:[...]}. The shard matrix: (a) every FALLBACK mutant (schema-gen could not hold it, or its schema
 //     text did not compile) packed into real per-mutant shards (cargo-mutants / stmt-run --names) by estimated cost, `budget`
 //     worker-minutes each; (b) SAMPLES: one schema mutant per run shard (deterministic in the run id), also run by the real
@@ -42,7 +42,10 @@ const cost = (f, kind) => {
 // a cargo-mutants shard sets up in about 22 min (checkout and tool install 5, then a 510-854 s baseline build + 78-134 s test), a statement shard in about
 // 38 min (5 min of checkout and corpus generation, then two cold per-worker builds and the baseline tests: 25-34 min; run 46405835375's
 // 10 statement jobs), so it gets 15 wall minutes: 53 of the 60 allowed.
-const BUDGET = { cm: 60, stmt: 30 };
+// A cargo-mutants shard also pays a SECOND cold build (its second worker's own tree: 1365 s in run 46451499546 shard f258, after the
+// 840 s baseline build), so 60 worker-minutes ran past the 60-minute job limit in 30 of 263 such shards and 51 more finished
+// after 50 minutes (statement shards: none over 55). 42 worker-minutes is 7 mutants a job.
+const BUDGET = { cm: 42, stmt: 30 };
 const UNV_SAMPLES = 3; // per group: mutants the schema build found unviable are also built for real, once each, and compared
 const h = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
@@ -129,7 +132,7 @@ if (argv.includes('--self-test')) {
   const many = Array.from({ length: 40 }, (_, i) => ({ name: `s${i}`, why: '' }));
   const dp = fbplan([{ runs: 1, schema: [], fallback: many }], new Set(many.slice(0, 20).map((m) => m.name)), '7');
   const per = (k) => dp.filter((e) => e.kind === k && !e.sample);
-  t.push([per('cm').every((e) => e.est <= 60) && per('stmt').every((e) => e.est <= 30) && Math.max(...per('stmt').map((e) => e.names.length)) === 3 && Math.max(...per('cm').map((e) => e.names.length)) === 10, 'default budgets: 10 cargo-mutants or 3 statement mutants a job']);
+  t.push([per('cm').every((e) => e.est <= 42) && per('stmt').every((e) => e.est <= 30) && Math.max(...per('stmt').map((e) => e.names.length)) === 3 && Math.max(...per('cm').map((e) => e.names.length)) === 7, 'default budgets: 7 cargo-mutants or 3 statement mutants a job']);
   const un = Array.from({ length: 20 }, (_, i) => ({ name: `a.rs:${i + 1}:5: delete return Err in f`, why: 'schema build: E0308' }));
   const vi = Array.from({ length: 6 }, (_, i) => ({ name: `a.rs:${i + 30}:5: take the let-else branch in f`, why: 'schema build: E0308' }));
   const mx = fbplan([{ runs: 1, schema: [], fallback: [...un, ...vi] }], new Set(), '7').filter((e) => !e.sample);

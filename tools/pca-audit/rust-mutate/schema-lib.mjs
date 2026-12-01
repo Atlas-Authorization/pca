@@ -10,7 +10,9 @@ export function run(args, env, log, limitS) {
     const fd = fs.openSync(log, 'a'), t0 = Date.now(), kb = process.env.CARRY_ULIMIT_KB;
     const e = { ...process.env, ...env };
     for (const [k, v] of Object.entries(env)) if (v === undefined) delete e[k];
-    const c = spawn('bash', ['-c', `${kb ? `ulimit -v ${Number(kb)}; ` : ''}exec "$@"`, 'bash', 'cargo', ...args], { detached: true, stdio: ['ignore', fd, fd], env: e });
+    // oom_score_adj 1000 (an unprivileged process may raise its own, and its children inherit it): when the memory scope runs out, the
+    // kernel takes a test, never this driver (run 46451499546, group 6 shard 4: the driver was killed and the runner starved)
+    const c = spawn('bash', ['-c', `${kb ? `ulimit -v ${Number(kb)}; ` : ''}echo 1000 > /proc/self/oom_score_adj 2>/dev/null; exec "$@"`, 'bash', 'cargo', ...args], { detached: true, stdio: ['ignore', fd, fd], env: e });
     let timedOut = false;
     const kill = () => { try { process.kill(-c.pid, 'SIGKILL'); } catch {} };
     const timer = limitS ? setTimeout(() => { timedOut = true; kill(); }, limitS * 1000) : null;
@@ -20,6 +22,9 @@ export function run(args, env, log, limitS) {
 
 export const plainFail = (txt) => /^\s*(?:TRY \d+ )?FAIL\s+\[/m.test(txt);
 export const signals = (txt) => [...new Set([...txt.matchAll(/^\s*(?:TRY \d+ )?(SIG[A-Z0-9]+|ABORT)\s+\[/gm)].map((x) => x[1]))];
+// a test nextest terminated at its slow-timeout (reported TIMEOUT): the cgroup OOM killer can take such a test after nextest has
+// begun to terminate it, and then nextest reports the death as the timeout, not as SIGKILL
+export const terminated = (txt) => /^\s*(?:TRY \d+ )?TIMEOUT\s+\[/m.test(txt);
 export const evidence = (txt) => (txt.match(/memory allocation of \d+ bytes failed|has overflowed its stack/) || [''])[0];
 
 // nextest's per-test result lines: "PASS [   0.123s] (12/2084) atlas-pca::all mod::test"

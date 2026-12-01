@@ -16,6 +16,10 @@ describe('a currency-coded amount is not a count', () => {
     expect(c.amounts).toEqual(usd9('pay '));
     expect(c.counts).toEqual([]);
   });
+  it('a singular currency word after a number excludes it too (euro, as euros)', () => {
+    expect(extractCandidates('pay 3 euro', o).counts).toEqual([]);
+    expect(extractCandidates('pay 3 euros', o).counts).toEqual([]);
+  });
   it('a symbol still excludes the number, as before', () => {
     expect(extractCandidates('pay $ 9', o).counts).toEqual([]);
   });

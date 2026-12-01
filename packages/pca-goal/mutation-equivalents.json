@@ -2076,6 +2076,17 @@
   },
   {
    "package": "pca-goal",
+   "file": "src/interpret.ts",
+   "mutator": "Regex",
+   "original": "/[\\d.,]$/",
+   "replacement": "/[\\d.,]/",
+   "line": "if (/(?:[$€£¥]|\\b(?:usd|eur|gbp|jpy))\\s?$/i.test(text.slice(Math.max(0, idx - 5), idx)) || /[\\d.,]$/.test(text.slice(Math.max(0, idx - 1), idx))) continue;",
+   "occurrence": 1,
+   "lineno": 78,
+   "reason": "The tested string is text.slice(Math.max(0, idx - 1), idx), at most one character, so `$` after the one-character class changes nothing: with one character the class matches it anywhere exactly when it matches at the end."
+  },
+  {
+   "package": "pca-goal",
    "file": "src/ontology.ts",
    "mutator": "ConditionalExpression",
    "original": "ccy !== undefined",

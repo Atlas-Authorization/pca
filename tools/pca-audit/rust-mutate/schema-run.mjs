@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { run, plainFail, signals, evidence, filterOf, srcLine, parseName } from './schema-lib.mjs';
+import { run, plainFail, signals, terminated, evidence, filterOf, srcLine, parseName } from './schema-lib.mjs';
 
 const argv = process.argv.slice(2);
 const dd = argv.indexOf('--');
@@ -59,7 +59,8 @@ const isCheck = (m) => (unreachedOf(m) ? checkUnreached.has(m.name) : hash(m.nam
 const status = new Map(), runErrors = [], stat = { subset: 0, subsetCaught: 0, full: 0, decided: 0 };
 let sigkilled = 0, next = 0;
 // a SIGKILLed test line in the log, or the run's own process killed by SIGKILL that our timeout did not send (the OOM killer took the runner)
-const killed = (txt, r) => signals(txt).includes('SIGKILL') || (r.sig === 'SIGKILL' && !r.timedOut);
+// (a test nextest terminated for its slow-timeout also counts: an OOM kill taking a memory-hungry hung test is reported as TIMEOUT)
+const killed = (txt, r) => signals(txt).includes('SIGKILL') || terminated(txt) || (r.sig === 'SIGKILL' && !r.timedOut);
 // Which test made the full suite fail, and is it the trace that is incomplete? Each failing test runs alone with the mutant active and
 // the trace on: failing alone and reaching the site = the baseline trace lost it; failing alone without reaching it = a process the
 // trace does not follow; passing alone = the failure depended on the load of the full run (a flaky test, not a trace gap).

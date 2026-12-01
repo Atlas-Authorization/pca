@@ -57145,7 +57145,7 @@
    "package": "pca-events",
    "file": "src/index.ts",
    "mutator": "ConditionalExpression",
-   "original": "typeof e.at !== 'number' || !Number.isFinite(e.at)",
+   "original": "typeof e.at !== 'number'",
    "replacement": "false",
    "line": "if (typeof e.at !== 'number' || !Number.isFinite(e.at)) throw new TypeError('serializeEvent: at must be a finite number');",
    "occurrence": 1,
@@ -57162,6 +57162,17 @@
    "occurrence": 1,
    "lineno": 83,
    "reason": "spawn({stdio: ['pipe','pipe','pipe']}) -> stdio: []. Node's child_process pads a stdio array shorter than three with undefined and treats undefined at index 0..2 as 'pipe' (getValidStdio), so the child gets piped stdin/stdout/stderr either way. Verified: spawn(node, {stdio: []}) yields non-null stdin, stdout and stderr that carry data."
+  },
+  {
+   "package": "pca-mpc",
+   "file": "src/net/launch-local.ts",
+   "mutator": "MethodExpression",
+   "original": "k.so.trim().split('\\n').filter(Boolean)",
+   "replacement": "k.so.trim().split('\\n')",
+   "line": "const line = k.so.trim().split('\\n').filter(Boolean).pop();",
+   "occurrence": 1,
+   "lineno": 109,
+   "reason": "The text is trimmed first, so its last line is never empty; filter(Boolean) only removes empty lines and .pop() takes the last element, which it never removes. For an empty text both forms give an undefined or empty last element, and the next statement treats both as no line (line ? JSON.parse(line) : null)."
   },
   {
    "package": "pca-mpc",
@@ -57387,7 +57398,7 @@
    "package": "pca-intent",
    "file": "src/detmath.ts",
    "mutator": "ConditionalExpression",
-   "original": "a % b !== 0n && a < 0n !== b < 0n",
+   "original": "a % b !== 0n",
    "replacement": "true",
    "line": "return a % b !== 0n && a < 0n !== b < 0n ? q - 1n : q;",
    "occurrence": 1,
@@ -57409,8 +57420,8 @@
    "package": "pca-intent",
    "file": "src/detmath.ts",
    "mutator": "EqualityOperator",
-   "original": "a < 0n !== b < 0n",
-   "replacement": "a < 0n === b < 0n",
+   "original": "a < 0n",
+   "replacement": "a <= 0n",
    "line": "return a % b !== 0n && a < 0n !== b < 0n ? q - 1n : q;",
    "occurrence": 1,
    "lineno": 89,
@@ -57421,7 +57432,7 @@
    "file": "src/detmath.ts",
    "mutator": "ConditionalExpression",
    "original": "b < 0n",
-   "replacement": "true",
+   "replacement": "false",
    "line": "return a % b !== 0n && a < 0n !== b < 0n ? q - 1n : q;",
    "occurrence": 1,
    "lineno": 89,
@@ -57529,17 +57540,6 @@
   {
    "package": "pca-intent",
    "file": "src/detmath.ts",
-   "mutator": "EqualityOperator",
-   "original": "sh >= 0",
-   "replacement": "sh < 0",
-   "line": "let X = sh >= 0 ? m << BigInt(sh) : m >> BigInt(-sh);",
-   "occurrence": 1,
-   "lineno": 104,
-   "reason": "BigInt shifts take a negative count as a shift in the opposite direction (1n << -k === 1n >> k), so m << BigInt(sh) and m >> BigInt(-sh) are the same value for every sign of sh; the branch, its negation and the boundary sh > 0 vs sh >= 0 (sh = 0 shifts by zero) are all indistinguishable."
-  },
-  {
-   "package": "pca-intent",
-   "file": "src/detmath.ts",
    "mutator": "UnaryOperator",
    "original": "-sh",
    "replacement": "+sh",
@@ -57635,17 +57635,6 @@
    "occurrence": 1,
    "lineno": 191,
    "reason": "binEnt's BIN_ENT_MEMO is a pure-function memo cache (the value for a key p is always the same deterministic detLog2 expression), module-private and never read elsewhere; hit/miss, eviction timing and whether a value is stored change only speed and memory, never a returned value."
-  },
-  {
-   "package": "pca-intent",
-   "file": "src/map.ts",
-   "mutator": "ConditionalExpression",
-   "original": "b === null",
-   "replacement": "false",
-   "line": "if (a === null || b === null ? a !== b : typeof b !== 'number' || !(Math.abs(a - b) <= 2)) problems.push(`metric ${k} differs (${String(b)} claimed, ${String(a)} replayed)`);",
-   "occurrence": 1,
-   "lineno": 355,
-   "reason": "When b === null the else branch computes typeof b !== 'number', which is also true for null, so the claimed-null case yields the same problem message either way; the a === null case is still caught by the first disjunct."
   },
   {
    "package": "pca-intent",
