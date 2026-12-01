@@ -9,6 +9,9 @@
 //     the pooled earlier verdict when there is one) to `cap` worker-minutes per worker. Writes <out>/jobs/<n>.json and prints the
 //     GitHub outputs: m<k> (matrix k: {job:[...]}) and n<k> for k < matrices, `par` (max-parallel per matrix: concurrency split over the
 //     non-empty matrices).
+//     --linecov=<dir with linecov-<s>.json from line-cover.mjs> --linecov-of=<N>: the per-line reach map (every shard present, every class once, or the
+//     plan fails). A fallback mutant whose line it maps runs ONLY the classes that execute that line (none: it only has to compile); a line it does
+//     not map keeps the full oracle. The plan fails (nothing truncated) when a job's estimated worker time exceeds 50 minutes or the jobs exceed the matrices.
 //   node schema-jobs.mjs plan --level=<1..3> --pending=<dir: the previous level's job.json + pending.json> ... (same options)
 //     The items the previous level did not decide (not started, killed at its deadline, or the attempts 2 and 3 of a first full suite
 //     that timed out). Levels 1 is packed like level 0; levels 2 and 3 by WORST case (every limit hit), so nothing can be left over.
@@ -43,13 +46,19 @@ export function costOf(it, ctx) {
   // no earlier verdict: a mutant some class reaches is mostly decided there (survivors are mostly the unreached ones, costed as full)
   const pFull = prev === 'SURVIVED' || prev === 'TIMEOUT' ? 1 : prev ? 0.05 : it.subset == null ? 1 : 0.08;
   if (it.att) { const w = 1.5 * limit + (it.mode === 'real' ? 300 : 0); return { exp: w, worst: w }; }
+  if (it.mode === 'real' && it.sel) { // line reach: build, then the executing classes only (a hang there falls through to the full suite)
+    if (prev === 'NONVIABLE') return { exp: 60, worst: 300 + 180 };
+    if (!it.sel.length) return { exp: 150, worst: 300 + 180 };
+    return { exp: 150 + it.est + 0.02 * full, worst: 300 + 180 + Math.min(limit, Math.max(180, 2 * it.est + 120)) + limit };
+  }
+  if (it.mode === 'schema' && it.unreached) return { exp: 15, worst: 180 }; // nothing executes it: a survivor, decided without a run
   if (it.mode === 'real') {
     const exp = prev === 'NONVIABLE' ? 60 : 90 + 60 + pFull * full;
     return { exp, worst: 300 + 180 + limit };
   }
   const sub = it.subset; // traced seconds of the reaching classes (null: no subset run)
   if (sub == null) return { exp: 15 + full, worst: limit };
-  return { exp: 20 + 0.6 * sub + pFull * full, worst: Math.min(limit, Math.max(180, 2 * sub + 120)) + limit };
+  return { exp: 20 + (prev === 'SURVIVED' || prev === 'TIMEOUT' ? 1 : 0.6) * sub + (prev === 'TIMEOUT' ? full : 0), worst: Math.min(limit, Math.max(180, 2 * sub + 120)) + limit }; // the executing classes all passing is the verdict (SURVIVED)
 }
 // longest first onto the least loaded worker of the first job that keeps every worker under cap (a single item over cap gets its own job)
 export function pack(items, W, cap, key) {
@@ -74,6 +83,52 @@ export function resolve(recs) {
   return { rec: base };
 }
 
+// The per-line reach map: Map(file -> Map(line -> class indices)) and the class table, joined from the line-cover shards. Exactly once: every
+// shard 0..of-1 present once, agreeing on the class count, every class index 0..n-1 run by exactly one shard (its own, index = shard mod of).
+export function joinLineCover(shards, of) {
+  const errs = [], n = shards[0]?.n, classes = new Array(n ?? 0).fill(null), files = new Map();
+  const seen = new Set(shards.map((x) => x.shard));
+  for (let k = 0; k < of; k++) if (!seen.has(k)) errs.push(`line-cover shard ${k}/${of} missing`);
+  if (seen.size !== shards.length) errs.push('a line-cover shard appears twice');
+  for (const x of shards) {
+    if (x.of !== of || x.n !== n) errs.push(`shard ${x.shard}: of/classes (${x.of}/${x.n}) disagree with ${of}/${n}`);
+    for (const [i, t, c] of x.classes) { if (i % of !== x.shard) errs.push(`class ${i} run by shard ${x.shard}`); else if (classes[i]) errs.push(`class ${i} run twice`); else classes[i] = [t, c]; }
+    for (const [f, lines] of Object.entries(x.files)) {
+      const fm = files.get(f) ?? files.set(f, new Map()).get(f);
+      for (const [ln, is] of Object.entries(lines)) fm.set(Number(ln), [...(fm.get(Number(ln)) ?? []), ...is]);
+    }
+  }
+  classes.forEach((c, i) => { if (!c) errs.push(`class ${i} never run`); });
+  if (errs.length) throw new Error(`line cover: ${errs.slice(0, 8).join('; ')}`);
+  return { classes, files };
+}
+// the classes (names) of the mutant's target that execute its line, with their traced seconds; null = unknown (full oracle): no map, an unmapped line, or a class with no traced time
+export function lineSelection(lc, secOf, file, line) {
+  if (!lc) return null;
+  const is = lc.files.get(file)?.get(line);
+  if (!is) return null;
+  const t = targetOfFile(file), sel = [];
+  let est = 0;
+  for (const i of new Set(is)) {
+    const [ct, cn] = lc.classes[i];
+    if (ct !== t) continue;
+    const s = secOf(`${ct}.${cn}`);
+    if (s == null) return null;
+    sel.push(cn); est += s;
+  }
+  return { sel: sel.sort(), est };
+}
+const MAX_JOB_S = 50 * 60; // no job may be estimated above this (the run jobs stop starting items at 54 minutes of their 60)
+// the plan fails, loudly, when it does not fit: too many jobs, or a job whose busiest worker is estimated over 50 minutes
+export function checkPlan(jobs, key, M) {
+  const errs = [];
+  if (jobs.length > 256 * M) errs.push(`${jobs.length} jobs exceed ${M} matrices of 256 (${256 * M})`);
+  const long = jobs.map((j, n) => [n, Math.max(...j.load), j]).filter(([, l]) => l > MAX_JOB_S);
+  for (const [n, l, j] of long.slice(0, 10)) errs.push(`job ${n} (${j.mode}${j.group != null ? ` group ${j.group}` : ''}) is estimated at ${(l / 60).toFixed(0)} min of ${key} time on one worker, over ${MAX_JOB_S / 60}: ${j.items.slice(0, 3).map((x) => `${x.key}${x.att ? ` att ${x.att}` : ''}`).join(', ')}`);
+  if (long.length > 10) errs.push(`... ${long.length - 10} more over-long jobs`);
+  if (errs.length) throw new Error(errs.join('\n'));
+}
+
 function planLevel() {
   const level = Number(opt('level')), W = Number(opt('workers', '3')), M = Number(opt('matrices', '16')), C = Number(opt('concurrency', '60'));
   const out = opt('out'); fs.mkdirSync(path.join(out, 'jobs'), { recursive: true });
@@ -87,21 +142,27 @@ function planLevel() {
     const s = cs.reduce((a, c) => a + c[2], 0);
     return s >= 0.6 * suite(m.file).full ? null : s;
   };
+  // schema mutants no class of the target executes: survivors, decided without a run (mutate.mjs judge does the same)
+  const unreachedSchema = (b, m) => !b.reach.unattributed.includes(m.id) && !(b.reach.sites[m.id] ?? []).some((i) => b.reach.classes[i][0] === targetOfFile(m.file));
+  const lcDir = opt('linecov');
+  const lc = lcDir ? joinLineCover(walk(lcDir, /^linecov-\d+\.json$/).map(rdj), Number(opt('linecov-of'))) : null;
+  const secs = new Map(); // `Target.Class` -> traced seconds (the slowest group's trace)
+  for (const { reach } of builds.values()) for (const [t, c, sec] of reach.classes) secs.set(`${t}.${c}`, Math.max(secs.get(`${t}.${c}`) ?? 0, sec));
   const ctx = { suite, pool };
   const items = []; // {mode, group?, id?|key, att?, sample?, file, exp, worst}
   const add = (it) => { const c = costOf(it, ctx); items.push({ ...it, ...c, k: `${it.group ?? ''}|${it.id ?? it.key}|${it.att ?? ''}|${it.sample ? 's' : ''}` }); };
   if (level === 0) {
     if (!builds.size) throw new Error('no schema build outputs');
     for (const [g, b] of [...builds].sort((x, y) => x[0] - y[0])) for (const m of b.meta.mutants) {
-      if (m.st === 'schema') add({ mode: 'schema', group: g, id: m.id, key: m.key, file: m.file, subset: subsetSeconds(b, m) });
-      else add({ mode: 'real', key: m.key, file: m.file });
+      if (m.st === 'schema') add({ mode: 'schema', group: g, id: m.id, key: m.key, file: m.file, subset: subsetSeconds(b, m), ...(unreachedSchema(b, m) ? { unreached: true } : {}) });
+      else add({ mode: 'real', key: m.key, file: m.file, ...(lineSelection(lc, (n) => secs.get(n), m.file, m.line) ?? {}) });
     }
   } else {
     for (const f of walk(opt('pending'), /^pending\.json$/)) {
       const job = rdj(path.join(path.dirname(f), 'job.json'));
       for (const it of rdj(f)) {
-        if (job.mode === 'schema') { const { b, m } = info(job.group, it.id); add({ mode: 'schema', group: job.group, id: it.id, key: m.key, file: m.file, att: it.att, subset: subsetSeconds(b, m) }); }
-        else add({ mode: 'real', key: it.key, file: it.file ?? '', att: it.att, sample: it.sample });
+        if (job.mode === 'schema') { const { b, m } = info(job.group, it.id); add({ mode: 'schema', group: job.group, id: it.id, key: m.key, file: m.file, att: it.att, subset: subsetSeconds(b, m), ...(unreachedSchema(b, m) ? { unreached: true } : {}) }); }
+        else add({ mode: 'real', key: it.key, file: it.file ?? '', att: it.att, sample: it.sample, sel: it.sel, est: it.est });
       }
     }
   }
@@ -120,11 +181,11 @@ function planLevel() {
     }
   }
   jobs.push(...pack(real, W, cap, by()).map((j) => ({ mode: 'real', ...j })));
-  if (jobs.length > 256 * M) throw new Error(`${jobs.length} jobs exceed ${M} matrices of 256`);
+  checkPlan(jobs, by(), M);
   const outs = {};
   jobs.forEach((j, n) => {
     const body = j.mode === 'schema' ? { mode: 'schema', group: j.group, items: j.items.map((x) => ({ id: x.id, ...(x.att ? { att: x.att } : {}) })) }
-      : { mode: 'real', items: j.items.map((x) => ({ key: x.key, file: x.file, ...(x.att ? { att: x.att } : {}), ...(x.sample ? { sample: true } : {}) })) };
+      : { mode: 'real', items: j.items.map((x) => ({ key: x.key, file: x.file, ...(x.att ? { att: x.att } : {}), ...(x.sample ? { sample: true } : {}), ...(x.sel ? { sel: x.sel, est: x.est } : {}) })) };
     fs.writeFileSync(path.join(out, 'jobs', `${n}.json`), JSON.stringify(body));
   });
   const per = Math.ceil(jobs.length / M), nonEmpty = Math.min(M, Math.ceil(jobs.length / Math.max(per, 1)));
@@ -135,6 +196,8 @@ function planLevel() {
   outs.par = Math.max(1, Math.floor(C / Math.max(nonEmpty, 1)));
   outs.jobs = jobs.length;
   outs.samples = level === 0 ? jobs.filter((j) => j.mode === 'schema').length : 0;
+  const rl = items.filter((x) => x.mode === 'real' && !x.att && !x.sample), cnt = (f) => rl.filter(f).length;
+  console.error(`real mutants: ${rl.length}: ${cnt((x) => x.sel?.length)} run their line's executing classes, ${cnt((x) => x.sel && !x.sel.length)} reached by no test (build only, a survivor), ${cnt((x) => !x.sel)} on the full oracle (line unmapped or no line map)`);
   const mins = (k) => (jobs.reduce((a, j) => a + j.items.reduce((b, x) => b + x[k], 0), 0) / 60).toFixed(0);
   console.error(`level ${level}: ${items.length} item(s) + ${level === 0 ? jobs.filter((j) => j.mode === 'schema').length : 0} sample(s) in ${jobs.length} job(s) of ${W} workers `
     + `(${jobs.filter((j) => j.mode === 'schema').length} schema, ${jobs.filter((j) => j.mode === 'real').length} real); estimated ${mins('exp')} worker-min (worst ${mins('worst')}); `
@@ -216,6 +279,24 @@ function selfTest() {
   ok(suite('Sources/AtlasPCAVerify/X.swift').full === 900 && suite('Sources/AtlasPCAVerify/X.swift').limit === 1920, 'suite estimate: slowest group, limit 2x+120');
   const c = costOf({ mode: 'schema', file: 'Sources/AtlasPCAVerify/X.swift', subset: null }, { suite });
   ok(c.exp === 915 && c.worst === 1920, 'unreached schema mutant costs the full suite');
+  // line reach: join, selection, doubt, the plan self-check
+  const shard = (k, cls, files) => ({ shard: k, of: 2, n: 3, classes: cls.map((i) => [i, 'AtlasPCAVerifyTests', `C${i}`]), files });
+  const lc = joinLineCover([shard(1, [1], { 'Sources/AtlasPCAVerify/X.swift': { 5: [1], 6: [] } }), shard(0, [0, 2], { 'Sources/AtlasPCAVerify/X.swift': { 5: [0], 6: [], 7: [0, 2] } })], 2);
+  const sec = (n) => ({ 'AtlasPCAVerifyTests.C0': 10, 'AtlasPCAVerifyTests.C1': 20, 'AtlasPCAVerifyTests.C2': 5 })[n];
+  const F = 'Sources/AtlasPCAVerify/X.swift';
+  ok(JSON.stringify(lineSelection(lc, sec, F, 5)) === '{"sel":["C0","C1"],"est":30}', 'a line runs the classes that execute it');
+  ok(JSON.stringify(lineSelection(lc, sec, F, 6)) === '{"sel":[],"est":0}', 'a mapped line no class executes');
+  ok(lineSelection(lc, sec, F, 99) === null && lineSelection(lc, sec, 'Sources/AtlasPCAVerify/Y.swift', 1) === null && lineSelection(null, sec, F, 5) === null, 'an unmapped line, file or map keeps the full oracle');
+  ok(lineSelection(lc, () => undefined, F, 5) === null, 'a class with no traced time keeps the full oracle');
+  for (const [w, sh] of [['a missing shard', [shard(0, [0, 2], {})]], ['a class run twice', [shard(0, [0, 2], {}), { ...shard(1, [1], {}), classes: [[1, 'T', 'C'], [1, 'T', 'C']] }]], ['a class never run', [shard(0, [0], {}), shard(1, [1], {})]]]) {
+    let threw = false; try { joinLineCover(sh, 2); } catch { threw = true; }
+    ok(threw, `the join refuses ${w}`);
+  }
+  const lcost = costOf({ mode: 'real', file: F, sel: ['C0'], est: 30 }, { suite });
+  ok(lcost.exp === 150 + 30 + 0.02 * 900 && costOf({ mode: 'real', file: F, sel: [], est: 0 }, { suite }).exp === 150, 'real mutants with a line selection cost build + executing classes');
+  let big = false; try { checkPlan([{ mode: 'real', load: [3100, 0, 0], items: [{ key: 'k' }] }], 'exp', 1); } catch (e) { big = /over 50/.test(e.message); }
+  let many = false; try { checkPlan(Array.from({ length: 257 }, () => ({ mode: 'real', load: [1], items: [] })), 'exp', 1); } catch (e) { many = /exceed/.test(e.message); }
+  ok(big && many, 'the plan self-check fails an over-long job and too many jobs');
   const bad = t.filter(([x]) => !x);
   for (const [, w] of bad) console.error('self-test failed: ' + w);
   if (bad.length) process.exit(1);

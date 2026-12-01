@@ -704,11 +704,12 @@ if (cmd === 'run') {
   // sdks/swift-pca/mutation-run-errors.json (BRIEF: crash / out-of-memory mutants are run errors, not kills).
   const crashOf = (r) => r.memKilled ? `memory cap (${MAX_RSS / 1048576} MiB RSS) exceeded` : `exit ${r.code}${r.signal ? ` signal ${r.signal}` : ''}: ${r.crash || 'no assertion failed'}`;
   const crashed = (r) => r.asserted ? { status: 'KILLED', killer: r.killer } : r.trap ? { status: 'TRAP', trap: r.trap } : { status: 'RUNERR', evidence: crashOf(r) };
+  // the package built with the mutant in worker w's tree (exit code); the deadline kills it
+  const buildMutant = (w) => { const dir = path.join(tmp, `w${w}`, 'sdks/swift-pca'); return new Promise((res) => { const c = spawn('nice', ['-n', '19', 'swift', 'build', '--build-tests', ...(process.env.SWIFT_TEST_FLAGS ? process.env.SWIFT_TEST_FLAGS.split(/\s+/) : []), '--scratch-path', path.join(dir, '.b')], { cwd: dir, stdio: 'ignore', detached: true }); const k = () => { try { process.kill(-c.pid, 'SIGKILL'); } catch {} }; active.add(k); if (stopping) k(); c.on('close', (code) => { active.delete(k); res(code); }); }); };
   // one more full-suite attempt (att 2 or 3) at 1.5x the limit, built first (a real mutant) so the limit times the tests alone
   const attempt = async (w, m, limit) => {
     if (!schema) {
-      const dir = path.join(tmp, `w${w}`, 'sdks/swift-pca');
-      const b = await new Promise((res) => { const c = spawn('nice', ['-n', '19', 'swift', 'build', '--build-tests', ...(process.env.SWIFT_TEST_FLAGS ? process.env.SWIFT_TEST_FLAGS.split(/\s+/) : []), '--scratch-path', path.join(dir, '.b')], { cwd: dir, stdio: 'ignore', detached: true }); const k = () => { try { process.kill(-c.pid, 'SIGKILL'); } catch {} }; active.add(k); if (stopping) k(); c.on('close', (code) => { active.delete(k); res(code); }); });
+      const b = await buildMutant(w);
       if (stopping) return { requeue: true };
       if (b !== 0) return { status: 'NONVIABLE' };
     }
@@ -729,22 +730,48 @@ if (cmd === 'run') {
     if (!cs.length) return null;
     const est = cs.reduce((a, c) => a + c[2], 0), full = (groupInfo.get(groupOf(m.file))?.ms ?? Infinity) / 1000;
     if (est >= 0.6 * full) return null;
-    // many classes of the core target: the same four parts as its full suite (one process each, as the suite's memory needs); a few: one process
-    const parts = t === 'AtlasPCAVerifyTests' && cs.length > 40 ? [/^A/, /^[B-K]/, /^[L-R]/, /^[^A-R]/] : [/./];
-    const filters = parts.map((re) => cs.filter((c) => re.test(c[1])).map((c) => c[1])).filter((x) => x.length).map((x) => `^${t}\\.(${x.join('|')})/`);
-    return { filters, limit: Math.min(limit, Math.max(180_000, 2000 * est + 120_000)), n: cs.length };
+    return { filters: subFilters(t, cs.map((c) => c[1])), limit: Math.min(limit, Math.max(180_000, 2000 * est + 120_000)), n: cs.length };
   };
+  // many classes of the core target: the same four parts as its full suite (one process each, as the suite's memory needs); a few: one process
+  const subFilters = (t, names) => {
+    const parts = t === 'AtlasPCAVerifyTests' && names.length > 40 ? [/^A/, /^[B-K]/, /^[L-R]/, /^[^A-R]/] : [/./];
+    return parts.map((re) => names.filter((c) => re.test(c))).filter((x) => x.length).map((x) => `^${t}\\.(${x.join('|')})/`);
+  };
+  // a mutant no class of its target executes (schema trace): nothing can fail on it, it is a survivor (never skipped: it is reported as one)
+  const unreached = (m) => schema && !process.env.SWIFTMUT_FILTER && !reachSets.un.has(m.sid) && !(schema.reach.sites[m.sid] ?? []).some((i) => schema.reach.classes[i][0] === targetOf(m.file));
   const judge = async (w, m, limit) => {
     if (m.item?.att) return attempt(w, m, limit);
     let built = !!schema;
+    if (unreached(m)) return { status: 'SURVIVED' };
     const sub = subsetOf(m, limit);
     if (sub) {
       const r = await run(w, m, sub.filters, true, sub.limit);
       if (r.aborted) return { requeue: true };
       if (r.memKilled) return { status: 'RUNERR', evidence: crashOf(r) };
       if (!r.timedOut && r.code !== 0) return { ...crashed(r), by: `reaching classes (${sub.n})` };
+      // every test that executes the mutant's code passed: a survivor (the other classes never run that code)
+      if (!r.timedOut && r.code === 0 && r.sig === '[]') return { status: 'SURVIVED' };
     }
-    const p1 = schema ? null : phase1(m.file);
+    // a fallback mutant with its line's reaching classes (the planner's line coverage): those first, built with the mutant, and nothing else when they all pass.
+    // No `sel` (an attempt, a sample, a line the coverage does not map): the full oracle, as before.
+    if (!schema && Array.isArray(m.item?.sel)) {
+      if (!m.item.sel.length) { // no test executes the line: the mutant only has to compile
+        const b = await buildMutant(w);
+        if (stopping) return { requeue: true };
+        if (b !== 0) return { status: 'NONVIABLE' };
+        return { status: 'SURVIVED' };
+      }
+      const t = targetOf(m.file), est = m.item.est ?? 0;
+      const r = await run(w, m, subFilters(t, m.item.sel), false, Math.min(limit, 300_000 + Math.max(180_000, 2000 * est + 120_000)));
+      if (r.aborted) return { requeue: true };
+      if (r.memKilled) return { status: 'RUNERR', evidence: crashOf(r) };
+      if (r.compileErr) { lastCompileErr.set(w, r.compileErr); return { status: 'NONVIABLE' }; }
+      if (!r.timedOut && r.code !== 0) return { ...crashed(r), by: `reaching classes (${m.item.sel.length})` };
+      if (!r.timedOut && r.code === 0 && r.sig === '[]') return { status: 'SURVIVED' };
+      if (!r.timedOut) return crashed(r);
+      built = r.started; // a hang in the reaching classes: judged by the full suite below
+    }
+    const p1 = schema || Array.isArray(m.item?.sel) ? null : phase1(m.file);
     if (p1) {
       const r = await run(w, m, p1, false, Math.min(limit, 180_000)); // the matching classes only: a hang here falls through to the full suite, so cap its cost
       if (r.aborted) return { requeue: true };
